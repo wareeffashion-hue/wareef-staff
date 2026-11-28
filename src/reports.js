@@ -1,7 +1,7 @@
 // Aggregations shared by the dashboard, the printable daily report and CSV exports.
 import { loadAttendance, summarize } from './attendance.js';
 import { getSettings } from './settings.js';
-import { localTime } from './time.js';
+import { localDate, localTime } from './time.js';
 import { FLAG_LABELS } from './punch.js';
 import { payPeriod } from './payperiod.js';
 
@@ -82,10 +82,47 @@ export function debtBalances(db, upTo = null) {
     .map((r) => ({ ...r, loans: round2(r.loans), repaid: round2(r.repaid), balance: round2(r.loans - r.repaid) }));
 }
 
+export const ATTENDANCE_CATEGORIES = ['late', 'absence', 'early', 'exit'];
+
+/**
+ * Lateness, early leave, exits and absence of finished days that are not yet recorded as deductions
+ * (the owner, 2026-11-28: they are applied in full when the month closes, not left as a suggestion).
+ * Deductions already recorded in these categories in the period count first, so nothing is taken twice;
+ * days still waiting for a review (a missing check-out) are left out until they are decided.
+ */
+export function attendancePending(db, days, { from, to, now = Date.now() }) {
+  const today = localDate(now);
+  const covered = new Map(db.prepare(`SELECT user_id, SUM(amount) s FROM deductions WHERE date BETWEEN ? AND ? AND category IN (${ATTENDANCE_CATEGORIES.map(() => '?').join(', ')}) GROUP BY user_id`)
+    .all(from, to, ...ATTENDANCE_CATEGORIES).map((r) => [r.user_id, r.s]));
+  const out = new Map();
+  for (const d of [...days].sort((a, b) => a.date.localeCompare(b.date))) {
+    if (d.date >= today || d.status === 'review' || !(d.suggested > 0)) continue;
+    let amount = d.suggested;
+    const left = covered.get(d.userId) || 0;
+    const used = Math.min(left, amount);
+    covered.set(d.userId, left - used);
+    amount = round2(amount - used);
+    if (amount < 0.01) continue;
+    const parts = [];
+    if (d.absentPeriods) parts.push(d.status === 'absent' ? 'غياب يوم كامل' : `غياب ${d.absentPeriods === 1 ? 'فترة' : `${d.absentPeriods} فترات`}`);
+    if (d.lateMinutes) parts.push(`تأخير ${d.lateMinutes} د`);
+    if (d.earlyMinutes) parts.push(`انصراف مبكر ${d.earlyMinutes} د`);
+    if (d.exitMinutes) parts.push(`خروج ${d.exitMinutes} د`);
+    const category = d.absentPeriods ? 'absence' : d.lateMinutes ? 'late' : d.earlyMinutes ? 'early' : 'exit';
+    const e = out.get(d.userId) || { amount: 0, days: [] };
+    e.amount = round2(e.amount + amount);
+    e.days.push({ date: d.date, amount, category, reason: parts.join(' · ') });
+    out.set(d.userId, e);
+  }
+  return out;
+}
+
 /** Month-end view per employee: attendance, deductions, salary repayments, net pay. */
 export function payroll(db, month, now = Date.now()) {
   const { from, to } = payPeriod(db, month);
-  const att = summarize(loadAttendance(db, { from, to, now }));
+  const days = loadAttendance(db, { from, to, now });
+  const att = summarize(days);
+  const pending = attendancePending(db, days, { from, to, now });
   // a deactivated employee still gets paid for the month if anything happened for them in it
   const users = db.prepare(`SELECT id, name, salary FROM users u WHERE role = 'employee' AND (active = 1
                               OR EXISTS (SELECT 1 FROM punches p WHERE p.user_id = u.id AND p.voided = 0 AND p.date BETWEEN ? AND ?)
@@ -107,13 +144,15 @@ export function payroll(db, month, now = Date.now()) {
     const unpaidDays = unpaid.get(u.id) || 0;
     const unpaidLeave = round2(unpaidDays * (u.salary / 30));
     const overtimePay = round2(ot.get(u.id)?.s || 0);
+    const attendanceDue = round2(pending.get(u.id)?.amount || 0);
     return {
       userId: u.id, name: u.name, salary: u.salary,
       workDays: a.workDays || 0, presentDays: a.presentDays || 0, absentDays: a.absentDays || 0, lateDays: a.lateDays || 0,
       lateMinutes: a.lateMinutes || 0, earlyMinutes: a.earlyMinutes || 0, exitMinutes: a.exitMinutes || 0, overtimeMinutes: a.overtimeMinutes || 0,
       suggested: a.suggested || 0, deductions, repayments, debtBalance: bal.get(u.id) || 0,
       unpaidDays, unpaidLeave, overtimePay, overtimeApproved: ot.get(u.id)?.m || 0,
-      net: round2(u.salary - deductions - repayments - unpaidLeave + overtimePay),
+      attendanceDue, attendanceDays: pending.get(u.id)?.days || [],
+      net: round2(u.salary - deductions - attendanceDue - repayments - unpaidLeave + overtimePay),
     };
   });
 }
@@ -170,7 +209,7 @@ const hm = (m) => (m ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}
 export function attendanceSection(rows, title = 'الحضور والانصراف', money = true) {
   return {
     title,
-    head: ['التاريخ', 'الموظف', 'الحالة', 'أول حضور', 'آخر انصراف', 'دقائق التأخير', 'انصراف مبكر (د)', 'خروج أثناء الدوام (د)', 'ساعات العمل', 'إضافي', ...(money ? ['الخصم المقترح'] : []), 'ملاحظات'],
+    head: ['التاريخ', 'الموظف', 'الحالة', 'أول حضور', 'آخر انصراف', 'دقائق التأخير', 'انصراف مبكر (د)', 'خروج أثناء الدوام (د)', 'ساعات العمل', 'إضافي', ...(money ? ['خصم الحضور'] : []), 'ملاحظات'],
     rows: rows.map((r) => [r.date, r.name, STATUS_LABELS[r.status] || r.status, t(r.firstIn), t(r.lastOut), r.lateMinutes, r.earlyMinutes, r.exitMinutes,
       hm(r.presentMinutes), hm(r.overtimeMinutes), ...(money ? [r.suggested] : []), r.flags.map((f) => FLAG_LABELS[f] || f).join(' / ')]),
   };
@@ -247,7 +286,7 @@ export function scansSection(rows) {
 export function payrollSection(rows, month) {
   return {
     title: `مسيّر شهر ${month}`,
-    head: ['الموظف', 'الراتب', 'أيام العمل', 'أيام الحضور', 'أيام الغياب', 'أيام التأخير', 'دقائق التأخير', 'انصراف مبكر (د)', 'خروج أثناء الدوام (د)', 'الخصم المقترح', 'الخصومات المعتمدة', 'أقساط السلف', 'صافي الراتب', 'المتبقي من السلف'],
-    rows: rows.map((r) => [r.name, r.salary, r.workDays, r.presentDays, r.absentDays, r.lateDays, r.lateMinutes, r.earlyMinutes, r.exitMinutes, r.suggested, r.deductions, r.repayments, r.net, r.debtBalance]),
+    head: ['الموظف', 'الراتب', 'أيام العمل', 'أيام الحضور', 'أيام الغياب', 'أيام التأخير', 'دقائق التأخير', 'انصراف مبكر (د)', 'خروج أثناء الدوام (د)', 'خصم الحضور (لم يُعتمد بعد)', 'الخصومات', 'أقساط السلف', 'صافي الراتب', 'المتبقي من السلف'],
+    rows: rows.map((r) => [r.name, r.salary, r.workDays, r.presentDays, r.absentDays, r.lateDays, r.lateMinutes, r.earlyMinutes, r.exitMinutes, r.attendanceDue || 0, r.deductions, r.repayments, r.net, r.debtBalance]),
   };
 }

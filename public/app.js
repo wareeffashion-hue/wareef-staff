@@ -1083,12 +1083,12 @@ PAGES.attendance = async () => {
         <a class="btn ghost" href="/api/export/attendance?from=${st.from}&to=${st.to}">${icon('down')}تصدير</a>
       </form></div>
     <section class="panel"><header><h2>الملخص</h2><span class="muted small">${st.from} إلى ${st.to}</span></header>
-      ${table(['الموظف', 'أيام العمل', 'حضور', 'غياب', 'غياب جزئي', 'أيام تأخير', 'دقائق التأخير', 'انصراف مبكر', 'خروج أثناء الدوام', 'إضافي', ...(mny ? ['الخصم المقترح (ر.س)'] : [])],
+      ${table(['الموظف', 'أيام العمل', 'حضور', 'غياب', 'غياب جزئي', 'أيام تأخير', 'دقائق التأخير', 'انصراف مبكر', 'خروج أثناء الدوام', 'إضافي', ...(mny ? ['خصم الحضور (ر.س)'] : [])],
         d.summary.map((s) => `<tr><td><b>${esc(s.name)}</b></td><td>${s.workDays}</td><td>${s.presentDays}</td><td>${s.absentDays ? pill(s.absentDays, 'bad') : 0}</td><td>${s.partialDays}</td><td>${s.lateDays}</td><td>${mn(s.lateMinutes)}</td><td>${mn(s.earlyMinutes)}</td><td>${mn(s.exitMinutes)}</td><td>${hm(s.overtimeMinutes)}</td>${mny ? `<td>${money(s.suggested)}</td>` : ''}</tr>`))}
-      <p class="muted small" ${mny ? '' : 'hidden'}>الخصم المقترح: ${d.lateRate ? `التأخير بريال عن كل ${d.lateRate} دقائق، والانصراف` : 'التأخير والانصراف'} المبكر والخروج والغياب من الراتب الأساسي (أجر اليوم = الراتب ÷ 30، مقسوماً على دقائق دوام ذلك اليوم)، وخصم التأخير والانصراف المبكر والخروج مضروب في ${d.multiplier || 1} (الغياب بدون مضاعفة). لا يُخصم شيء إلا إذا اعتمدته من صفحة الرواتب أو الخصومات.</p>
+      <p class="muted small" ${mny ? '' : 'hidden'}>خصم الحضور: ${d.lateRate ? `التأخير بريال عن كل ${d.lateRate} دقائق، والانصراف` : 'التأخير والانصراف'} المبكر والخروج والغياب من الراتب الأساسي (أجر اليوم = الراتب ÷ 30، مقسوماً على دقائق دوام ذلك اليوم)، وخصم التأخير والانصراف المبكر والخروج مضروب في ${d.multiplier || 1} (الغياب بدون مضاعفة). يُعتمد تلقائياً عند إقفال شهر الرواتب ويظهر في القسيمة.</p>
     </section>
     <section class="panel"><header><h2>التفاصيل اليومية</h2><span class="muted small">اضغط على أي صف لعرض البصمات</span></header>
-      ${table(['اليوم', 'الموظف', 'الحالة', 'الحضور', 'الانصراف', 'تأخير', 'انصراف مبكر', 'خروج', 'ساعات العمل', 'إضافي', ...(mny ? ['مقترح'] : []), 'ملاحظات'],
+      ${table(['اليوم', 'الموظف', 'الحالة', 'الحضور', 'الانصراف', 'تأخير', 'انصراف مبكر', 'خروج', 'ساعات العمل', 'إضافي', ...(mny ? ['الخصم'] : []), 'ملاحظات'],
         d.rows.slice().sort((a, b) => b.date.localeCompare(a.date) || a.userId - b.userId).map((r) => `<tr class="click" data-u="${r.userId}" data-n="${esc(r.name)}" data-d="${r.date}">
           <td>${fmtDate(r.date)}</td><td>${esc(r.name)}</td><td>${statusPill(r.status)}</td><td>${fmtT(r.firstIn)}</td><td>${fmtT(r.lastOut)}</td><td>${mn(r.lateMinutes)}</td><td>${mn(r.earlyMinutes)}</td><td>${mn(r.exitMinutes)}</td><td>${hm(r.presentMinutes)}</td><td>${hm(r.overtimeMinutes)}</td>${mny ? `<td>${r.suggested ? money(r.suggested) : '—'}</td>` : ''}<td>${flagList(r.flags)}</td></tr>`))}
     </section>
@@ -1131,18 +1131,19 @@ PAGES.payroll = async () => {
       <p class="muted small">فترة مسيّر ${esc(month)}: من <b>${esc(d.period.from)}</b> إلى <b>${esc(d.period.to)}</b>. يوم بداية الشهر يتغيّر من «الإعدادات ← إعدادات الإضافات».</p>
     </section>
     <section class="panel">
-      ${table(['الموظف', 'الراتب', 'حضور', 'غياب', 'أيام تأخير', 'دقائق التأخير', 'خروج', 'الخصم المقترح', 'الخصومات المعتمدة', 'أقساط السلف', ...(hrCols ? ['إضافي', 'بدون راتب'] : []), 'الصافي', 'متبقي السلف', ''],
+      ${table(['الموظف', 'الراتب', 'حضور', 'غياب', 'أيام تأخير', 'دقائق التأخير', 'خروج', 'خصم الحضور', 'الخصومات', 'أقساط السلف', ...(hrCols ? ['إضافي', 'بدون راتب'] : []), 'الصافي', 'متبقي السلف', ''],
         d.rows.map((r) => `<tr><td><b>${esc(r.name)}</b></td><td>${money(r.salary)}</td><td>${r.presentDays}/${r.workDays}</td><td>${r.absentDays ? pill(r.absentDays, 'bad') : 0}</td><td>${r.lateDays}</td><td>${mn(r.lateMinutes)}</td><td>${mn(r.exitMinutes + r.earlyMinutes)}</td>
-          <td>${money(r.suggested)}</td><td>${money(r.deductions)}</td><td>${money(r.repayments)}</td>${hrCols ? `<td>${r.overtimePay ? `+${money(r.overtimePay)}` : '—'}</td><td>${r.unpaidLeave ? `−${money(r.unpaidLeave)}` : '—'}</td>` : ''}<td><b>${money(r.net)}</b></td><td>${money(r.debtBalance)}</td>
-          <td class="nowrap">${d.closed ? '' : `<button class="btn sm ghost" data-ded="${r.userId}" data-amt="${Math.max(0, Math.round((r.suggested - r.deductions) * 100) / 100)}">خصم</button> `}<a class="link" href="/payslip?month=${month}&user_id=${r.userId}" target="_blank" rel="noopener">القسيمة</a></td></tr>`),
-        { foot: ['الإجمالي', money(sum('salary')), '', '', '', '', '', money(sum('suggested')), money(sum('deductions')), money(sum('repayments')), ...(hrCols ? [money(sum('overtimePay')), money(sum('unpaidLeave'))] : []), money(sum('net')), money(sum('debtBalance')), ''] })}
-      <p class="muted small">الصافي = الراتب − الخصومات المعتمدة − أقساط السلف المخصومة من الراتب${hrCols ? ' + العمل الإضافي المعتمد − أيام الإجازة بدون راتب' : ''}. الخصم المقترح للاسترشاد فقط ولا يدخل في الصافي حتى تعتمده. ${!d.rows.some((r) => r.salary) ? '<b>أدخل رواتب الموظفين من صفحة الموظفين ليظهر الخصم المقترح.</b>' : ''}</p>
+          <td>${money(r.attendanceDue || 0)}</td><td>${money(r.deductions)}</td><td>${money(r.repayments)}</td>${hrCols ? `<td>${r.overtimePay ? `+${money(r.overtimePay)}` : '—'}</td><td>${r.unpaidLeave ? `−${money(r.unpaidLeave)}` : '—'}</td>` : ''}<td><b>${money(r.net)}</b></td><td>${money(r.debtBalance)}</td>
+          <td class="nowrap">${d.closed ? '' : `<button class="btn sm ghost" data-ded="${r.userId}" data-amt="">خصم</button> `}<a class="link" href="/payslip?month=${month}&user_id=${r.userId}" target="_blank" rel="noopener">القسيمة</a></td></tr>`),
+        { foot: ['الإجمالي', money(sum('salary')), '', '', '', '', '', money(sum('attendanceDue')), money(sum('deductions')), money(sum('repayments')), ...(hrCols ? [money(sum('overtimePay')), money(sum('unpaidLeave'))] : []), money(sum('net')), money(sum('debtBalance')), ''] })}
+      <p class="muted small">الصافي = الراتب − خصم الحضور − الخصومات − أقساط السلف المخصومة من الراتب${hrCols ? ' + العمل الإضافي المعتمد − أيام الإجازة بدون راتب' : ''}. خصم الحضور (الغياب والتأخير والانصراف المبكر والخروج) يُحسب من البصمة ويُعتمد تلقائياً عند إقفال الشهر، ويظهر في القسيمة. الأيام اللي تنتظر مراجعة ما تنخصم حتى تقرّرها. ${!d.rows.some((r) => r.salary) ? '<b>أدخل رواتب الموظفين من صفحة الموظفين ليظهر خصم الحضور.</b>' : ''}</p>
     </section>`);
   $('#pm', pg).onchange = (e) => { sessionStorage.setItem('pay-month', e.target.value || thisMonth()); refresh(); };
   $$('[data-ded]', pg).forEach((b) => { b.onclick = () => deductionModal(+b.dataset.ded, b.dataset.amt); });
   const close = $('#pay-close', pg);
   if (close) close.onclick = async () => {
-    if (!confirm(`إقفال مسيّر ${month} (${periodText(d.period)})؟ تتجمّد الأرقام وتوصل القسائم للموظفين على واتساب.`)) return;
+    const due = sum('attendanceDue');
+    if (!confirm(`إقفال مسيّر ${month} (${periodText(d.period)})؟${due ? ` تُعتمد خصومات الحضور (${money(due)} ر.س) على الموظفين،` : ''} تتجمّد الأرقام وتوصل القسائم للموظفين على واتساب.`)) return;
     const r = await act(close, () => api('/api/payroll/close', { method: 'POST', body: { month } }));
     if (r) { toast(`تم الإقفال. أُرسلت ${r.sent} قسيمة`); refresh(); }
   };

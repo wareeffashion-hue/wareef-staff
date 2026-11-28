@@ -162,3 +162,33 @@ test('custody, calendar and end-of-service settlement', async () => {
   assert.ok(cal.items.some((i) => i.kind === 'lv'));
   assert.equal((await safwan('GET', '/api/hr/calendar')).status, 403);
 });
+
+test('month close turns lateness and absence into real deductions on the payslip, once', async () => {
+  const { payroll } = await import('../src/reports.js');
+  const { closeMonth, reopenMonth, payrollFor } = await import('../src/monthly.js');
+  const { payPeriod, payMonthOf } = await import('../src/payperiod.js');
+  const d2 = openDb(':memory:');
+  bootstrap(d2);
+  const admin2 = d2.prepare("SELECT * FROM users WHERE role = 'admin'").get();
+  d2.prepare("UPDATE users SET salary = 3000, created_at = ? WHERE role = 'employee'").run(Date.parse('2025-01-01T00:00:00Z'));
+  const now = Date.now();
+  const month = payMonthOf(d2, addDays(localDate(now), -70));
+  const { from, to } = payPeriod(d2, month);
+  const u = d2.prepare("SELECT id FROM users WHERE username = 'safwan'").get().id;
+  // a manual absence deduction already recorded in the period counts first: nothing is taken twice
+  d2.prepare("INSERT INTO deductions (user_id, date, amount, category, reason, created_by, created_at) VALUES (?, ?, 50, 'absence', 'يدوي', ?, ?)").run(u, from, admin2.id, now);
+  const before = payroll(d2, month, now).find((r) => r.userId === u);
+  assert.ok(before.attendanceDue > 0);
+  assert.ok(before.attendanceDays.every((x) => x.date >= from && x.date <= to && x.reason));
+  assert.equal(Math.round((before.attendanceDue + 50) * 100), Math.round(before.suggested * 100));
+  const out = closeMonth(d2, admin2, month, { send: false, now });
+  assert.ok(out.applied.count > 0);
+  const after = payrollFor(d2, month, now).rows.find((r) => r.userId === u);
+  assert.equal(after.attendanceDue, 0);
+  assert.equal(after.net, before.net);
+  assert.equal(after.deductions, Math.round((before.deductions + before.attendanceDue) * 100) / 100);
+  const n = d2.prepare('SELECT COUNT(*) n FROM deductions').get().n;
+  reopenMonth(d2, admin2, month);
+  closeMonth(d2, admin2, month, { send: false, now });
+  assert.equal(d2.prepare('SELECT COUNT(*) n FROM deductions').get().n, n);
+});

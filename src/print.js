@@ -114,7 +114,7 @@ export function renderPayslip({ month, period = null, row: r, closed, deductions
 <h2>الراتب</h2>
 <div class="slip"><table><tbody>
   <tr><td>الراتب الأساسي</td><td>${sar(r.salary)}</td></tr>
-  ${hide ? '' : `<tr><td>الخصومات المعتمدة</td><td>− ${sar(r.deductions)}</td></tr>`}
+  ${hide ? '' : `<tr><td>الخصومات</td><td>− ${sar(r.deductions + (r.attendanceDue || 0))}</td></tr>`}
   <tr><td>أقساط السلف</td><td>− ${sar(r.repayments)}</td></tr>
   ${r.overtimePay ? `<tr><td>العمل الإضافي</td><td>+ ${sar(r.overtimePay)}</td></tr>` : ''}
   ${r.unpaidLeave ? `<tr><td>إجازة بدون راتب (${r.unpaidDays} يوم)</td><td>− ${sar(r.unpaidLeave)}</td></tr>` : ''}
@@ -122,7 +122,7 @@ export function renderPayslip({ month, period = null, row: r, closed, deductions
 </tbody></table></div>
 <p class="note">المتبقي من السلف بعد هذا الشهر: <b>${sar(r.debtBalance)}</b></p>
 ${hide ? '' : `<h2>تفاصيل الخصومات</h2>
-${table(['التاريخ', 'البند', 'المبلغ', 'التفاصيل'], deductions.map((x) => [x.date, DEDUCTION_LABELS[x.category] || '', n(x.amount), esc(x.reason)]), 'لا توجد خصومات')}`}
+${table(['التاريخ', 'البند', 'المبلغ', 'التفاصيل'], [...deductions, ...(r.attendanceDays || [])].sort((a, b) => a.date.localeCompare(b.date)).map((x) => [x.date, DEDUCTION_LABELS[x.category] || '', n(x.amount), esc(x.reason)]), 'لا توجد خصومات')}`}
 <h2>السلف والسداد</h2>
 ${table(['التاريخ', 'النوع', 'المبلغ', 'ملاحظة'], debts.map((x) => [x.date, x.kind === 'loan' ? 'سلفة' : 'سداد', n(x.amount), esc(x.note)]), 'لا توجد حركات')}
 <div class="sign"><div>توقيع الموظف</div><div>اعتماد المدير</div></div>`);
