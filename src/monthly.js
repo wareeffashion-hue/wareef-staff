@@ -8,6 +8,7 @@ import { opsRows, payroll } from './reports.js';
 import { performance, prevMonth, scoreDetails } from './performance.js';
 import { appLink, notifyEmployee, queue, queued } from './notify.js';
 import * as msg from './messages.js';
+import { logChange } from './additions/changelog.js';
 
 // ------------------------------------------------------------------ payroll close
 export const closedMonth = (db, month) => db.prepare('SELECT p.*, u.name AS closed_by_name FROM payroll_closes p LEFT JOIN users u ON u.id = p.closed_by WHERE month = ?').get(month) || null;
@@ -30,6 +31,8 @@ export function closeMonth(db, admin, month, { send = true, now = Date.now() } =
   const period = payPeriod(db, month);
   if (localDate(now) <= period.to) throw new HttpError(400, `لا يمكن إقفال الشهر قبل نهايته (آخر يوم في فترته ${dm(period.to)})`);
   if (closedMonth(db, month)) throw new HttpError(400, 'الشهر مقفل مسبقاً');
+  // lateness, early leave, exits and absence become real deductions now, so the payslip shows them
+  const applied = applyAttendanceDeductions(db, admin, month, now);
   const rows = payroll(db, month, now);
   tx(db, () => {
     db.prepare('INSERT INTO payroll_closes (month, snapshot, closed_by, closed_at, period_from, period_to) VALUES (?, ?, ?, ?, ?, ?)')
@@ -38,7 +41,24 @@ export function closeMonth(db, admin, month, { send = true, now = Date.now() } =
   });
   let sent = 0;
   if (send) sent = sendPayslips(db, month);
-  return { ok: true, sent };
+  return { ok: true, sent, applied };
+}
+
+/** Record every pending attendance deduction of the month (one per day), before the month is frozen. */
+export function applyAttendanceDeductions(db, admin, month, now = Date.now()) {
+  const pending = payroll(db, month, now).filter((r) => r.attendanceDue > 0);
+  let count = 0;
+  let total = 0;
+  tx(db, () => {
+    const ins = db.prepare('INSERT INTO deductions (user_id, date, amount, category, reason, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    for (const r of pending) {
+      for (const d of r.attendanceDays) { ins.run(r.userId, d.date, d.amount, d.category, `${d.reason} (اعتُمد عند الإقفال)`, admin.id, now); count++; }
+      total += r.attendanceDue;
+      audit(db, admin.id, 'deduction.attendance', r.userId, { month, amount: r.attendanceDue, days: r.attendanceDays.length });
+      logChange(db, { actor: admin, area: 'salary', action: 'خصومات الحضور عند الإقفال', target: r.userId, ref: month, before: '—', after: `${r.attendanceDue} ر.س · ${r.attendanceDays.length} يوم`, reason: 'غياب وتأخير وانصراف مبكر وخروج' });
+    }
+  });
+  return { count, total: Math.round(total * 100) / 100 };
 }
 
 export function sendPayslips(db, month, { again = false } = {}) {
