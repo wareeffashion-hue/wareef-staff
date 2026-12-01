@@ -21,7 +21,7 @@ import {
   opsRows, opsSection, payroll, payrollSection, punchesSection, requestRows, requestsSection, stockRows, stockSection, ticketRows, ticketsSection, toCsv,
   DEDUCTION_LABELS, TICKET_KINDS, withoutMoney,
 } from './reports.js';
-import { waAutoStart, waLogout, waOnMessage, waQrSvg, waShutdown, waStart, waStatus } from './wa.js';
+import { waAutoStart, waConnect, waLogout, waOnMessage, waQrSvg, waShutdown, waStatus } from './wa.js';
 import { appLink, dailyPdf, flush, normalizePhone, notifyActivity, notifyEmployee, notifyManager, providerStatus, queue, startNotifier, dailySummary } from './notify.js';
 import { decideLeave, decideRequest } from './decisions.js';
 import { announceAward, assertOpen, awardOf, closeMonth, closedMonth, monthlyData, monthlyTick, payrollFor, reopenMonth, sendPayslips } from './monthly.js';
@@ -909,7 +909,7 @@ export function createApp(db) {
   r.post('/api/whatsapp/connect', async ({ user }) => {
     requireAdmin(user);
     if (providerStatus().provider !== 'qr') throw new HttpError(400, 'النظام مضبوط على مزوّد خارجي من متغيرات Railway. احذف متغيرات WHATSAPP_ لاستخدام الربط بالـ QR');
-    await waStart();
+    await waConnect();
     audit(db, user.id, 'whatsapp.connect', null, '');
     return waStatus();
   }, { auth: true });
