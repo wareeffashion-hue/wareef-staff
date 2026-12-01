@@ -1724,8 +1724,12 @@ function waPanel(pg) {
         <li>اضغط <b>الإعدادات</b> ← <b>الأجهزة المرتبطة</b> ← <b>ربط جهاز</b>.</li>
         <li>وجّه الكاميرا على الرمز. يتجدد الرمز تلقائياً كل دقيقة تقريباً.</li>
         <li class="muted">ننصح برقم مخصّص للنظام، مو رقمك الشخصي.</li></ol></div>`;
-    } else if (w.status === 'connecting') {
-      box.innerHTML = '<p class="muted">جاري الاتصال بواتساب...</p>';
+    } else if (w.status === 'connecting' || w.status === 'qr') {
+      // between two codes, or still reaching WhatsApp: say so, and show why if a try failed
+      const msg = w.status === 'qr' ? 'جاري تجهيز رمز جديد...' : 'جاري الاتصال بواتساب...';
+      box.innerHTML = `<div class="row" style="align-items:center"><p class="muted" style="flex:1 1 260px">${msg}${w.error ? `<br><span class="small">${esc(w.error)}</span>` : ''}</p>${w.error ? '<button type="button" class="btn ghost" id="wa-in" style="flex:0 0 auto">إعادة المحاولة</button>' : ''}</div>`;
+      const again = $('#wa-in', box);
+      if (again) again.onclick = async (e) => { if (await act(e.target, () => api('/api/whatsapp/connect', { method: 'POST' }))) poll(); };
     } else {
       box.innerHTML = `<div class="row" style="align-items:center"><p style="flex:1 1 260px">اربط حساب واتساب بمسح رمز QR، والنظام يرسل منه الإشعارات والمنبهات.${w.error ? `<br><span class="muted small">${esc(w.error)}</span>` : ''}</p><button type="button" class="btn" id="wa-in" style="flex:0 0 auto">ربط حساب واتساب</button></div>`;
       $('#wa-in', box).onclick = async (e) => { if (await act(e.target, () => api('/api/whatsapp/connect', { method: 'POST' }))) poll(); };
