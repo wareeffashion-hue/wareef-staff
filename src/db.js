@@ -641,6 +641,15 @@ const MIGRATIONS = [
   CREATE INDEX IF NOT EXISTS events_date ON events(date);
     `);
   },
+  // v16 — work ID card (2026-12): a secret code for the QR check, the model the employee picked,
+  // the issue date and the employee's photo file. Safe to run again, like v15.
+  (db) => {
+    const has = (c) => db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = ?").get(c);
+    for (const [c, def] of [['card_code', 'TEXT'], ['card_style', "TEXT NOT NULL DEFAULT '1'"], ['card_issued_on', 'TEXT'], ['photo', 'TEXT']]) {
+      if (!has(c)) db.exec(`ALTER TABLE users ADD COLUMN ${c} ${def}`);
+    }
+    db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_card_code ON users(card_code) WHERE card_code IS NOT NULL');
+  },
 ];
 
 export function openDb(path) {

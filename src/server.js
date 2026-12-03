@@ -32,6 +32,7 @@ import { SCAN_KINDS, SCAN_METRIC, addScan, removeScan, scanCounts, scanList } fr
 import { addExchange, exchangeTick, listExchanges, receiveManually, removeExchange, updateExchange } from './exchanges.js';
 import { registerAdditions, additionJobs } from './additions/index.js';
 import { registerHr, hrJobs } from './hr/index.js';
+import { registerCard } from './hr/card.js';
 import { logChange } from './additions/changelog.js';
 import { deductionNotice } from './additions/alerts.js';
 import { parseSelfie, saveSelfie, suspicionAlert } from './additions/selfie.js';
@@ -1051,6 +1052,7 @@ export function createApp(db) {
 
   registerAdditions(r, db);
   registerHr(r, db);
+  registerCard(r, db);
   r.get('/health', () => ({ ok: true, time: localTime(Date.now()) }));
 
   return async function handle(req, res) {
