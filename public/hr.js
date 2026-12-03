@@ -14,6 +14,7 @@ const HR_ICONS = {
   keyset: '<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2 2M14 9l2 2"/>',
   scale: '<path d="M12 4v16M6 20h12M5 8h14M5 8l-3 6a3 3 0 0 0 6 0zM19 8l-3 6a3 3 0 0 0 6 0z"/>',
   roster: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11M15 9v11M3 14.5h18"/>',
+  badge: '<path d="M9 2.5h6M12 2.5v4"/><rect x="5" y="6.5" width="14" height="15" rx="2.5"/><circle cx="12" cy="12.2" r="2.4"/><path d="M8.5 18a3.5 3.5 0 0 1 7 0"/>',
 };
 
 export function hrNav(items) {
@@ -21,6 +22,7 @@ export function hrNav(items) {
   const add = [];
   if (isAdmin()) add.push(['documents', 'ملفات الموظفين', 'folder'], ['overtime', 'العمل الإضافي', 'otime'], ['eos', 'نهاية الخدمة والتأمينات', 'medal'], ['custody', 'العُهد', 'keyset'], ['discipline', 'لائحة الجزاءات', 'scale']);
   if (isSup()) add.push(['calendar', 'التقويم', 'cal'], ['roster', 'جدول الأسبوع', 'roster']);
+  add.push(['card', 'بطاقة العمل', 'badge']);
   const keys = new Set(items.map(([k]) => k));
   return [...items, ...add.filter(([k]) => !keys.has(k))];
 }
@@ -28,7 +30,7 @@ export function hrNav(items) {
 export function mountHr(ctx) {
   C = ctx;
   Object.assign(C.ICONS, HR_ICONS);
-  Object.assign(C.PAGES, { documents, overtime, eos, custody, discipline, calendar, roster });
+  Object.assign(C.PAGES, { documents, overtime, eos, custody, discipline, calendar, roster, card });
   const dash = C.PAGES.dashboard;
   if (dash) C.PAGES.dashboard = async () => { await dash(); await dashboardPanels(); };
 }
@@ -61,6 +63,72 @@ async function readFile(input) {
   cv.height = Math.round(img.height * k);
   cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
   return cv.toDataURL('image/jpeg', 0.85);
+}
+
+/** A photo for the work card: at most 1000 px on its long side, as JPEG. */
+async function readPhoto(input) {
+  const f = input.files?.[0];
+  if (!f) return null;
+  if (!f.type.startsWith('image/')) throw new Error('اختر صورة');
+  const img = await createImageBitmap(f);
+  const k = Math.min(1, 1000 / Math.max(img.width, img.height));
+  const cv = document.createElement('canvas');
+  cv.width = Math.round(img.width * k);
+  cv.height = Math.round(img.height * k);
+  cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+  return cv.toDataURL('image/jpeg', 0.86);
+}
+
+// ------------------------------------------------------------------ work ID card (every employee)
+async function card() {
+  const pick = isAdmin() ? sessionStorage.getItem('card-u') || '' : '';
+  const d = await C.api(`/api/card${pick ? `?user_id=${pick}` : ''}`);
+  const q = isAdmin() ? `?user_id=${d.user_id}` : '';
+  const own = d.user_id === me().id;
+  const front = (style) => { const t = document.createElement('div'); t.innerHTML = d.html[style]; return t.querySelector('.wc').outerHTML; };
+  const state = {
+    none: `<div class="note-box"><b>${own ? 'ما أصدرت بطاقتك بعد.' : 'البطاقة لم تُصدر بعد.'}</b> اختر الشكل وأضف ${own ? 'صورتك' : 'الصورة'}، ثم اضغط «إصدار البطاقة». تكون صالحة سنة من يوم الإصدار.</div>`,
+    valid: `<div class="note-box">${C.pill('سارية', 'good')} صالحة حتى <bdi>${dmy(d.valid_until)}</bdi>. أي أحد يمسح الرمز اللي خلف البطاقة يشوف أنها سارية.</div>`,
+    expired: `<div class="note-box warn">${C.pill('منتهية', 'bad')} انتهت في <bdi>${dmy(d.valid_until)}</bdi>. اضغط «تجديد البطاقة» لسنة جديدة.</div>`,
+    stopped: `<div class="note-box warn">${C.pill('موقوفة', 'bad')} حساب الموظف موقوف، فالتحقق يظهر «البطاقة موقوفة».</div>`,
+  }[d.status];
+  const issued = d.status !== 'none';
+  const dl = (path, extra = '') => `${path}${q || '?'}${q ? '&' : ''}style=${d.style}${extra}`;
+  const pg = C.render(`
+    <div class="topline"><h1>بطاقة العمل</h1>${isAdmin() ? `<div class="tools"><select id="card-u" aria-label="الموظف">${d.people.map((p) => C.opt(p.id, `${p.name}${p.active ? '' : ' (موقوف)'}`, String(d.user_id))).join('')}</select></div>` : ''}</div>
+    ${state}
+    <section class="panel wc-ctl">
+      <div><h3>اختر الشكل</h3>
+        <div class="wc-pick">${Object.entries(d.styles).map(([k, label]) => `<button type="button" class="${k === d.style ? 'on' : ''}" data-style="${k}" aria-pressed="${k === d.style}"><div class="th">${front(k)}</div><span>النموذج ${k === '1' ? '١' : '٢'} · ${C.esc(label)}</span></button>`).join('')}</div>
+      </div>
+      <div><h3>${own ? 'صورتك' : 'الصورة'}</h3>
+        <p class="small muted">صورة واضحة للوجه على خلفية هادئة. تظهر على البطاقة وفي صفحة التحقق.</p>
+        <div class="hr-acts" style="margin-top:10px"><label class="btn sm">${d.photo ? 'تغيير الصورة' : 'إضافة صورة'}<input type="file" id="card-ph" accept="image/*" hidden></label>${d.photo ? '<button type="button" class="btn sm ghost" id="card-ph-x">حذف الصورة</button>' : ''}</div>
+        <p class="small muted" style="margin-top:16px">تقدر تغيّر الشكل أو الصورة بأي وقت، والرمز اللي خلف البطاقة يبقى نفسه.</p>
+      </div>
+    </section>
+    <div class="wc-view" id="card-view">${d.html[d.style]}</div>
+    <div class="hr-acts" style="justify-content:center;flex-wrap:wrap;gap:10px;margin:18px 0 6px">
+      ${issued ? `<a class="btn" href="${dl('/card/pdf')}" download>${C.icon('down')}تنزيل البطاقة PDF</a>
+        <a class="btn ghost" href="${dl('/card/png', '&face=front')}" download>حفظ صورة في الجوال</a>
+        <a class="btn ghost" href="${dl('/card')}" target="_blank" rel="noopener">صفحة الطباعة</a>` : ''}
+      ${d.status === 'none' ? '<button type="button" class="btn" id="card-issue">إصدار البطاقة</button>' : d.status === 'expired' || isAdmin() ? '<button type="button" class="btn ghost" id="card-issue">تجديد البطاقة سنة</button>' : ''}
+      ${isAdmin() && issued ? '<button type="button" class="btn ghost" id="card-code">رمز جديد (بطاقة مفقودة)</button>' : ''}
+    </div>
+    <p class="small muted" style="text-align:center">الملف PDF بمقاس البطاقة الحقيقي (٥٤ × ٨٥٫٦ ملم): صفحة للوجه وصفحة للظهر.</p>`);
+  const who = { user_id: d.user_id };
+  C.$('#card-u', pg)?.addEventListener('change', (ev) => { sessionStorage.setItem('card-u', ev.target.value); C.refresh(); });
+  C.$$('[data-style]', pg).forEach((b) => { b.onclick = async () => { if (b.dataset.style !== d.style && await C.act(b, () => C.api('/api/card/style', { method: 'PUT', body: { ...who, style: b.dataset.style } }))) C.refresh(); }; });
+  C.$('#card-ph', pg).onchange = async (ev) => {
+    const lbl = ev.target.closest('label');
+    if (await C.act(lbl, async () => C.api('/api/card/photo', { method: 'POST', body: { ...who, photo: await readPhoto(ev.target) } }), 'حُفظت الصورة')) C.refresh();
+  };
+  const x = C.$('#card-ph-x', pg);
+  if (x) x.onclick = async () => { if (confirmDel('حذف الصورة من البطاقة؟') && await C.act(x, () => C.api('/api/card/photo', { method: 'POST', body: { ...who, photo: null } }), 'حُذفت الصورة')) C.refresh(); };
+  const iss = C.$('#card-issue', pg);
+  if (iss) iss.onclick = async () => { if (await C.act(iss, () => C.api('/api/card/issue', { method: 'POST', body: who }), d.status === 'none' ? 'صدرت البطاقة' : 'جُددت البطاقة')) C.refresh(); };
+  const nc = C.$('#card-code', pg);
+  if (nc) nc.onclick = async () => { if (confirmDel('رمز جديد يوقف التحقق من البطاقة القديمة، ولازم تُطبع البطاقة من جديد. أكمل؟') && await C.act(nc, () => C.api('/api/card/new-code', { method: 'POST', body: who }), 'صار للبطاقة رمز جديد')) C.refresh(); };
 }
 
 // ------------------------------------------------------------------ employee files and documents
