@@ -11,7 +11,7 @@ self.addEventListener('push', (e) => {
     if (urgent) for (const w of await self.clients.matchAll({ type: 'window', includeUncontrolled: true })) w.postMessage({ type: 'alarm', title: d.title, body: d.body, url: d.url });
     await self.registration.showNotification(d.title || 'وريف · فريق العمل', {
     body: d.body || '',
-    icon: '/img/icon-192.png',
+    icon: '/img/icon-192.png?v=2',
     badge: '/img/badge-96.png',
     tag: d.tag || undefined,
     renotify: true,
