@@ -13,6 +13,7 @@ const mins = (ms) => Math.max(0, Math.round(ms / MIN));
  * (even a day off); one for everyone keeps the weekly day off and each employee's own periods.
  */
 export function periodsFor(user, date, schedule, holiday = false, exception = null) {
+  if (user.attendance_exempt) return []; // exempt from punching: nothing is expected of them
   if (holiday) return [];
   if (exception?.user_id) return exception.periods;
   const wd = weekday(date);
@@ -208,7 +209,7 @@ function overtime(intervals, periods, date) {
 export function loadAttendance(db, { from, to, userId = null, now = Date.now() }) {
   const settings = getSettings(db);
   // someone deactivated still counts for the days they actually worked in the range (up to their last punch)
-  const users = db.prepare(`SELECT id, name, username, salary, periods, day_off, created_at, active,
+  const users = db.prepare(`SELECT id, name, username, salary, periods, day_off, created_at, active, attendance_exempt,
                               (SELECT MAX(date) FROM punches p WHERE p.user_id = users.id AND p.voided = 0 AND p.date BETWEEN ? AND ?) AS last_day
                             FROM users WHERE role = 'employee' ${userId ? 'AND id = ?' : ''} ORDER BY id`)
     .all(from, to, ...(userId ? [userId] : [])).filter((u) => u.active || u.last_day);
@@ -257,6 +258,7 @@ export function loadAttendance(db, { from, to, userId = null, now = Date.now() }
         reviews: reviewsOf.get(`${u.id}|${date}`) || {},
       });
       if (holidays.has(date)) day.status = day.presentMinutes ? 'off_worked' : 'holiday';
+      else if (u.attendance_exempt) day.status = 'exempt';
       rows.push({ userId: u.id, name: u.name, ...day });
     }
   }

@@ -31,7 +31,7 @@ const fmtDate = (d) => `${dayName(d)} ${d.slice(8)}/${d.slice(5, 7)}`;
 const STATUS = {
   present: ['حاضر', 'good'], late: ['متأخر', 'warn'], absent: ['غائب', 'bad'], partial: ['غياب جزئي', 'bad'],
   excused: ['معذور', 'info'], off: ['إجازة أسبوعية', ''], off_worked: ['عمل في يوم إجازة', 'info'], holiday: ['إجازة رسمية', ''],
-  upcoming: ['لم يبدأ الدوام', ''], not_arrived: ['لم يصل بعد', 'warn'], review: ['غياب بانتظار المراجعة', 'warn'],
+  upcoming: ['لم يبدأ الدوام', ''], not_arrived: ['لم يصل بعد', 'warn'], review: ['غياب بانتظار المراجعة', 'warn'], exempt: ['معفى من البصمة', 'info'],
 };
 const LIVE = { in: ['داخل الدوام', 'good'], leave: ['خروج مؤقت', 'warn'], out: ['خارج الدوام', ''], none: ['لم يسجّل', ''] };
 const PUNCH = { in: 'حضور', out: 'انصراف', leave: 'خروج مؤقت', back: 'عودة' };
@@ -588,7 +588,7 @@ PAGES.today = async () => {
       <section class="panel punch">
         <div class="clock" id="clock">--:--:--</div>
         <p class="muted">${fmtDate(data.date)}</p>
-        <div class="state">${pill(live[0], live[1])} ${d.periods.length ? statusPill(d.status) : pill('لا يوجد دوام اليوم')}</div>
+        <div class="state">${pill(live[0], live[1])} ${data.exempt ? pill('معفى من البصمة', 'info') : d.periods.length ? statusPill(d.status) : pill('لا يوجد دوام اليوم')}</div>
         ${d.periods.length ? `<div class="periods">${d.periods.map((p) => pill(`${p.name}: ${p.start} – ${p.end}`, 'plain')).join('')}</div>` : ''}
         ${exitCard(data)}
         <div id="pushBanner"></div>
@@ -1601,7 +1601,7 @@ PAGES.staff = async () => {
         d.users.map((u) => `<tr><td><b>${esc(u.name)}</b>${u.role === 'admin' ? ` ${pill('مدير', 'info')}` : ''}</td><td dir="ltr">${esc(u.username)}</td>
           <td>${u.has_password ? pill('مفعّل', 'good') : pill('بدون كلمة مرور', 'warn')}</td><td dir="ltr" class="small">${u.role === 'admin' ? '—' : (u.phone ? esc(u.phone) : '<span class="muted">—</span>')}</td><td>${u.push_devices ? pill(`${u.push_devices} جهاز`, 'good') : '<span class="muted small">غير مفعّلة</span>'}</td><td>${u.role === 'admin' ? '—' : money(u.salary)}</td>
           <td class="wrap">${u.role === 'admin' ? '—' : esc(periodName(u.periods))}</td><td>${u.day_off === null ? 'لا يوجد' : DAYS[u.day_off]}</td>
-          <td class="wrap small">${u.role === 'admin' ? 'كل شيء' : `${u.job_role ? `<b>${esc(d.roles.find((r) => r.key === u.job_role)?.name || '')}</b> · ` : ''}${u.perms.map((k) => esc(permName(k))).join('، ') || '—'}`}</td><td>${u.active ? pill('نشط', 'good') : pill('موقوف', '')}</td>
+          <td class="wrap small">${u.role === 'admin' ? 'كل شيء' : `${u.job_role ? `<b>${esc(d.roles.find((r) => r.key === u.job_role)?.name || '')}</b> · ` : ''}${u.perms.map((k) => esc(permName(k))).join('، ') || '—'}`}</td><td>${u.active ? pill('نشط', 'good') : pill('موقوف', '')}${u.attendance_exempt ? ` ${pill('معفى من البصمة', 'info')}` : ''}</td>
           <td><button class="btn sm ghost" data-e="${u.id}">تعديل</button></td></tr>`))}
       <p class="muted small">الموظف بدون كلمة مرور لا يستطيع الدخول. اضغط «تعديل» وحدد له كلمة مرور ثم أعطه اسم المستخدم وكلمة المرور.</p>
     </section>`);
@@ -1615,6 +1615,7 @@ PAGES.staff = async () => {
       <fieldset style="border:1px solid var(--line);border-radius:8px;padding:10px 14px"><legend class="small">فترات الدوام</legend>
         <div class="row">${d.periods.map((p) => `<label class="check"><input type="checkbox" name="p_${p.id}" id="u-p-${p.id}" ${!u?.periods || u.periods.includes(p.id) ? 'checked' : ''}>${esc(p.name)}</label>`).join('')}</div></fieldset>
       <div class="row"><label class="f">الإجازة الأسبوعية<select name="day_off" id="u-off">${opt('', 'لا يوجد', u?.day_off ?? '')}${DAYS.map((n, i) => opt(i, n, u?.day_off ?? '')).join('')}</select></label></div>
+      <label class="check"><input type="checkbox" name="attendance_exempt" id="u-exempt" ${u?.attendance_exempt ? 'checked' : ''}>معفى من البصمة: ما ينحسب عليه غياب ولا تأخير ولا خصم بصمة، وما توصله تذكيرات البصمة</label>
       <label class="f">الدور الوظيفي<select name="job_role" id="u-role">${opt('', 'مخصص (أختار الصلاحيات بنفسي)', u?.job_role || '')}${d.roles.map((r) => opt(r.key, r.name, u?.job_role || '')).join('')}</select></label>
       <p class="muted small" style="margin:-4px 0 0">الدور يعلّم صلاحياته الجاهزة، وتقدر تعدّلها تحت. صلاحية التوقيع والختم ما تدخل في أي دور، تعطيها بنفسك.</p>
       <fieldset style="border:1px solid var(--line);border-radius:8px;padding:10px 14px"><legend class="small">الصلاحيات: وش يقدر يسجّل</legend>
@@ -1636,7 +1637,7 @@ PAGES.staff = async () => {
       const f = formData(e.target);
       const body = { name: f.name, username: f.username, ...(f.password ? { password: f.password } : {}) };
       if (u?.role !== 'admin') {
-        Object.assign(body, { job_role: f.job_role || '', salary: f.salary || 0, phone: f.phone || '', day_off: f.day_off, perms: d.permissions.filter((p) => f[`perm_${p.key}`]).map((p) => p.key), periods: d.periods.filter((p) => f[`p_${p.id}`]).map((p) => p.id) });
+        Object.assign(body, { attendance_exempt: !!f.attendance_exempt, job_role: f.job_role || '', salary: f.salary || 0, phone: f.phone || '', day_off: f.day_off, perms: d.permissions.filter((p) => f[`perm_${p.key}`]).map((p) => p.key), periods: d.periods.filter((p) => f[`p_${p.id}`]).map((p) => p.id) });
         if (body.periods.length === d.periods.length) body.periods = null;
         if (u) body.active = f.active;
         if (u && Number(body.salary) !== Number(u.salary || 0)) {

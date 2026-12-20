@@ -10,7 +10,7 @@ const round2 = (n) => Math.round(n * 100) / 100;
 export const STATUS_LABELS = {
   present: 'حاضر', late: 'متأخر', absent: 'غائب', partial: 'غياب جزئي', excused: 'معذور',
   off: 'إجازة أسبوعية', off_worked: 'عمل في يوم إجازة', holiday: 'إجازة رسمية',
-  upcoming: 'لم يبدأ الدوام', not_arrived: 'لم يصل بعد',
+  upcoming: 'لم يبدأ الدوام', not_arrived: 'لم يصل بعد', exempt: 'معفى من البصمة',
 };
 export const PUNCH_LABELS = { in: 'حضور', out: 'انصراف', leave: 'خروج مؤقت', back: 'عودة' };
 export const DEDUCTION_LABELS = { late: 'تأخير', absence: 'غياب', early: 'انصراف مبكر', exit: 'خروج أثناء الدوام', violation: 'مخالفة', damage: 'تلف أو نقص', other: 'أخرى' };

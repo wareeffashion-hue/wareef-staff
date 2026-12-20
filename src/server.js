@@ -101,7 +101,7 @@ function userView(u) {
   return {
     id: u.id, username: u.username, name: u.name, role: u.role, active: !!u.active, salary: u.salary,
     periods: u.periods ? JSON.parse(u.periods) : null, day_off: u.day_off, perms: JSON.parse(u.perms || '[]'),
-    has_password: !!u.password_hash, created_at: u.created_at, phone: u.phone || '', push_devices: u.push_devices || 0, job_role: u.job_role || '',
+    has_password: !!u.password_hash, created_at: u.created_at, phone: u.phone || '', push_devices: u.push_devices || 0, job_role: u.job_role || '', attendance_exempt: !!u.attendance_exempt,
   };
 }
 
@@ -118,8 +118,9 @@ function myToday(db, user, now = Date.now()) {
     date, punches, periods: periodsFor(user, date, settings.schedule, holiday, exceptionOf(loadExceptions(db, date, date), user.id, date)), excuse, permits,
     grace: settings.grace_minutes, maxExit: settings.max_exit_minutes, salary: 0, now,
   });
+  if (user.attendance_exempt && !holiday) day.status = 'exempt';
   const last = lastPunch(db, user.id, date);
-  return { now, date, day, punches, allowed: NEXT[last ? last.type : 'none'], geo: !!settings.security.geo, requireGeo: settings.security.require_geo, exit: currentExit(db, user.id, now) };
+  return { now, date, day, exempt: !!user.attendance_exempt, punches, allowed: NEXT[last ? last.type : 'none'], geo: !!settings.security.geo, requireGeo: settings.security.require_geo, exit: currentExit(db, user.id, now) };
 }
 
 export function createApp(db) {
@@ -863,6 +864,7 @@ export function createApp(db) {
       const valid = new Set(permissionList(getSettings(db)).map((p) => p.key));
       out.perms = JSON.stringify((Array.isArray(b.perms) ? b.perms : []).map(String).filter((p) => valid.has(p)));
     }
+    if ('attendance_exempt' in b) out.attendance_exempt = b.attendance_exempt ? 1 : 0;
     if ('job_role' in b) out.job_role = JOB_ROLES.some((r) => r.key === b.job_role) ? b.job_role : '';
     if ('active' in b && existing?.role !== 'admin') out.active = b.active ? 1 : 0;
     if (b.password) { validatePassword(b.password); out.password_hash = hashPassword(b.password); }
@@ -872,9 +874,9 @@ export function createApp(db) {
     requireAdmin(user);
     const b = parseJson(await readBody(req));
     const f = applyUser({ ...b, username: b.username, name: b.name });
-    const res = db.prepare(`INSERT INTO users (username, name, role, password_hash, salary, periods, day_off, perms, phone, job_role, created_at)
-                            VALUES (?, ?, 'employee', ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(f.username, f.name, f.password_hash || null, f.salary || 0, f.periods ?? null, f.day_off ?? null, f.perms || '[]', f.phone || '', f.job_role || '', Date.now());
+    const res = db.prepare(`INSERT INTO users (username, name, role, password_hash, salary, periods, day_off, perms, phone, job_role, attendance_exempt, created_at)
+                            VALUES (?, ?, 'employee', ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(f.username, f.name, f.password_hash || null, f.salary || 0, f.periods ?? null, f.day_off ?? null, f.perms || '[]', f.phone || '', f.job_role || '', f.attendance_exempt || 0, Date.now());
     audit(db, user.id, 'user.add', Number(res.lastInsertRowid), { name: f.name, username: f.username });
     return { id: Number(res.lastInsertRowid) };
   }, { auth: true });
@@ -890,7 +892,7 @@ export function createApp(db) {
     db.prepare(`UPDATE users SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => f[k]), existing.id);
     if (f.password_hash || f.active === 0) db.prepare('DELETE FROM sessions WHERE user_id = ? AND user_id != ?').run(existing.id, user.id);
     const changed = keys.map((k) => (k === 'password_hash' ? 'password' : k));
-    audit(db, user.id, 'user.update', existing.id, { changed, salary: 'salary' in f ? { from: existing.salary, to: f.salary } : undefined, perms: 'perms' in f && f.perms !== existing.perms ? { from: JSON.parse(existing.perms || '[]'), to: JSON.parse(f.perms) } : undefined, job_role: 'job_role' in f && f.job_role !== existing.job_role ? { from: existing.job_role, to: f.job_role } : undefined });
+    audit(db, user.id, 'user.update', existing.id, { changed, salary: 'salary' in f ? { from: existing.salary, to: f.salary } : undefined, perms: 'perms' in f && f.perms !== existing.perms ? { from: JSON.parse(existing.perms || '[]'), to: JSON.parse(f.perms) } : undefined, job_role: 'job_role' in f && f.job_role !== existing.job_role ? { from: existing.job_role, to: f.job_role } : undefined, attendance_exempt: 'attendance_exempt' in f && f.attendance_exempt !== existing.attendance_exempt ? { from: existing.attendance_exempt, to: f.attendance_exempt } : undefined });
     if (salaryChanged) logChange(db, { actor: user, area: 'salary', action: 'تعديل الراتب', target: existing.id, before: `${existing.salary} ر.س`, after: `${f.salary} ر.س`, reason: body.salary_reason });
     return { ok: true };
   }, { auth: true });

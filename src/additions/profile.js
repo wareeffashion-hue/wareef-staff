@@ -21,7 +21,7 @@ const TYPES = { in: 'حضور', out: 'انصراف', leave: 'خروج مؤقت',
 export function profile(db, user, { userId = null, month = null } = {}) {
   const id = Number(userId) || user.id;
   if (id !== user.id && !isSup(user) && !isFinance(user)) throw new HttpError(403, 'هذه صفحة موظف آخر');
-  const u = db.prepare("SELECT id, name, username, role, salary, periods, day_off, phone, created_at FROM users WHERE id = ?").get(id);
+  const u = db.prepare("SELECT id, name, username, role, salary, periods, day_off, phone, created_at, attendance_exempt FROM users WHERE id = ?").get(id);
   if (!u || u.role !== 'employee') throw new HttpError(404, 'الموظف غير موجود');
   // the month is the payroll month (27th to 26th when set so), for the days as well as the salary
   const m = /^\d{4}-(0[1-9]|1[0-2])$/.test(month || '') ? month : payMonthOf(db, localDate());
