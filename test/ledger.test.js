@@ -141,3 +141,15 @@ test('Excel export has both books, the voided entries and the notes', async () =
   assert.match(csv.body, /ما وصل المبلغ/);
   assert.match(csv.body, /تذكير: جرد آخر الشهر/);
 });
+
+test('printouts: dates stay on one line, brackets use their own font, the expenses report is A4 with an honest total', async () => {
+  const month = today.slice(0, 7);
+  const e = await acc('GET', `/treasury/expenses?month=${month}`);
+  assert.match(e.body, /إجمالي السندات المعتمدة/);
+  assert.doesNotMatch(e.body, /المصروف من الصندوق بالسندات/);
+  assert.match(e.body, /@page \{ size: A4; margin: 0; \}/);
+  assert.match(e.body, /td class="d"/);
+  assert.match(e.body, /brackets\.ttf/);
+  const f = await fetch(`${base}/fonts/brackets.ttf`);
+  assert.equal(f.status, 200);
+});

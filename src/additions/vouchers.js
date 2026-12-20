@@ -316,12 +316,13 @@ export function voucherCsv(db, user, { from, to }) {
 const money = (v) => Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const stamp = (ts) => (ts ? `${localDate(ts)} ${localTime(ts)}` : '');
 
-const VOUCHER_CSS = `@font-face { font-family: Gamila; src: url("/fonts/gamila-400.ttf") format("truetype"); font-weight: 400; }
+const VOUCHER_CSS = `@font-face { font-family: Brackets; src: url("/fonts/brackets.ttf") format("truetype"); unicode-range: U+0028-0029, U+005B-005D, U+007B-007D; }
+@font-face { font-family: Gamila; src: url("/fonts/gamila-400.ttf") format("truetype"); font-weight: 400; }
 @font-face { font-family: Gamila; src: url("/fonts/gamila-700.ttf") format("truetype"); font-weight: 700; }
 @page { size: A5 landscape; margin: 0; }
 :root { --ink: #17131f; --muted: #6f6a66; --line: #dcd8d2; --sunk: #f6f4f1; }
 * { box-sizing: border-box; }
-body { margin: 0; background: #ecebe8; font: 13px/1.6 Gamila, Tahoma, sans-serif; color: var(--ink); }
+body { margin: 0; background: #ecebe8; font: 13px/1.6 Brackets, Gamila, Tahoma, sans-serif; color: var(--ink); }
 .doc { position: relative; width: 210mm; min-height: 148mm; margin: 14px auto; padding: 9mm 11mm 8mm; background: #fff; overflow: hidden; }
 .band { position: absolute; inset: 0 0 auto; height: 2.2mm; background: linear-gradient(115deg, #5fe3cb, #86b0ff 28%, #ab86ff 50%, #ff8cc4 74%, #ffc27f); }
 header { display: grid; grid-template-columns: auto 1fr auto; gap: 6mm; align-items: center; border-bottom: 1px solid var(--line); padding-bottom: 3mm; }
@@ -335,7 +336,7 @@ header .logo { height: 15mm; }
 .amount .box b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; } .amount .box span { color: var(--muted); font-size: 11px; }
 .amount .words { background: var(--sunk); border-radius: 3mm; padding: 2mm 5mm; display: flex; align-items: center; font-weight: 700; }
 table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-td { border-bottom: 1px solid var(--line); padding: 1.6mm 2mm; vertical-align: top; } td:first-child { color: var(--muted); width: 32mm; white-space: nowrap; }
+td.d { white-space: nowrap; } td { border-bottom: 1px solid var(--line); padding: 1.6mm 2mm; vertical-align: top; } td:first-child { color: var(--muted); width: 32mm; white-space: nowrap; }
 .sign { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8mm; margin-top: 7mm; text-align: center; font-size: 12px; }
 .sign div { border-top: 1px solid var(--ink); padding-top: 1.5mm; } .sign small { display: block; color: var(--muted); min-height: 1.5em; }
 .foot { display: flex; justify-content: space-between; margin-top: 5mm; color: var(--muted); font-size: 10px; border-top: 1px solid var(--line); padding-top: 1.5mm; }
@@ -346,8 +347,8 @@ td { border-bottom: 1px solid var(--line); padding: 1.6mm 2mm; vertical-align: t
 .list .tot td { font-weight: 700; border-top: 1.5px solid var(--ink); }
 @media print { body { background: #fff; } .doc, .list { margin: 0; } .bar { display: none; } }`;
 
-const shell = (title, body) => `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)} | وريف</title><link rel="icon" href="/img/favicon.png"><style>${VOUCHER_CSS}</style></head><body>
+const shell = (title, body, css = '') => `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(title)} | وريف</title><link rel="icon" href="/img/favicon.png"><style>${VOUCHER_CSS}${css}</style></head><body>
 <div class="bar"><button type="button" id="print">طباعة أو حفظ PDF</button></div>${body}<script src="/print.js"></script></body></html>`;
 
 export function renderVoucher(v) {
@@ -391,19 +392,20 @@ export function renderExpenses(d) {
   <h3>حسب البند (المعتمد فقط)</h3>
   <table><thead><tr><th>البند</th><th>عدد السندات والفواتير</th><th>المبلغ</th><th>منه من العهد</th><th>منه الضريبة</th></tr></thead><tbody>
     ${cats.length ? cats.map((c) => `<tr><td>${esc(c.name)}${c.expense ? '' : ' <small>(ليست مصروف)</small>'}</td><td>${c.count}</td><td>${money(c.amount)}</td><td>${c.fromCustody ? money(c.fromCustody) : '—'}</td><td>${money(c.vat)}</td></tr>`).join('') : '<tr><td colspan="5">لا توجد سندات معتمدة</td></tr>'}
-    <tr class="tot"><td>المصروف من الصندوق بالسندات</td><td></td><td>${money(d.totals.paid)}</td><td></td><td></td></tr>
+    <tr class="tot"><td>إجمالي السندات المعتمدة</td><td></td><td>${money(d.totals.paid)}</td><td></td><td></td></tr>
   </tbody></table>
   ${d.custodyLines.length ? `<h3>مصروفات من العهد</h3>
   <table><thead><tr><th>التاريخ</th><th>العهدة</th><th>الموظف</th><th>البند</th><th>الجهة</th><th>المبلغ</th><th>البيان</th></tr></thead><tbody>
-    ${d.custodyLines.map((l) => `<tr><td>${esc(l.date)}</td><td>${esc(l.custody_number)}</td><td>${esc(l.holder)}</td><td>${esc(CATEGORIES[l.category] || '')}</td><td>${esc(l.vendor)}</td><td>${money(l.amount)}</td><td>${esc(l.description)}</td></tr>`).join('')}
+    ${d.custodyLines.map((l) => `<tr><td class="d">${esc(l.date)}</td><td>${esc(l.custody_number)}</td><td>${esc(l.holder)}</td><td>${esc(CATEGORIES[l.category] || '')}</td><td>${esc(l.vendor)}</td><td>${money(l.amount)}</td><td>${esc(l.description)}</td></tr>`).join('')}
   </tbody></table>` : ''}
   <h3>السندات المعتمدة</h3>
   <table><thead><tr><th>رقم السند</th><th>التاريخ</th><th>المستفيد</th><th>البند</th><th>الدفع</th><th>المبلغ</th><th>البيان</th></tr></thead><tbody>
-    ${rows.length ? rows.slice().reverse().map((v) => `<tr><td>${esc(v.number)}</td><td>${esc(v.date)}</td><td>${esc(v.payee)}</td><td>${esc(v.category_name)}</td><td>${esc(v.method_name)}</td><td>${money(v.amount)}</td><td>${esc(v.description)}</td></tr>`).join('') : '<tr><td colspan="7">لا توجد سندات معتمدة</td></tr>'}
+    ${rows.length ? rows.slice().reverse().map((v) => `<tr><td>${esc(v.number)}</td><td class="d">${esc(v.date)}</td><td>${esc(v.payee)}</td><td>${esc(v.category_name)}</td><td>${esc(v.method_name)}</td><td>${money(v.amount)}</td><td>${esc(v.description)}</td></tr>`).join('') : '<tr><td colspan="7">لا توجد سندات معتمدة</td></tr>'}
   </tbody></table>
   <div class="sign" style="grid-template-columns:1fr 1fr"><div>المحاسب</div><div>المدير</div></div>
+  <p class="note">إجمالي السندات يشمل دفعات التجار والعهد المصروفة، وهي ما تنحسب مصروف. المصروفات = سندات بنود المصروفات + فواتير العهد المعتمدة.</p>
   <div class="foot"><span>${esc(ORG)}</span><span>صدر ${esc(stamp(Date.now()))}</span></div>
-</section>`);
+</section>`, '@page { size: A4; margin: 0; } .list { padding: 12mm 13mm; } .list tr { break-inside: avoid; } .note { color: var(--muted); font-size: 11px; margin: 3mm 0 0; }');
 }
 
 export const canSeeTreasury = isFinance;

@@ -1,8 +1,9 @@
+@font-face { font-family: "Brackets"; src: url("/fonts/brackets.ttf") format("truetype"); unicode-range: U+0028-0029, U+005B-005D, U+007B-007D; font-display: swap; }
 @font-face { font-family: "Gamila"; src: url("/fonts/gamila-400.ttf") format("truetype"); font-weight: 400; }
 @font-face { font-family: "Gamila"; src: url("/fonts/gamila-700.ttf") format("truetype"); font-weight: 700; }
 :root { --ink: #141212; --muted: #6f6a66; --line: #dedad5; --sunk: #f3f2f0; --good: #2e7a4d; --warn: #a8661a; --bad: #b02a22; color-scheme: light; }
 * { box-sizing: border-box; }
-body { margin: 0 auto; max-width: 1000px; padding: 28px 20px 40px; font: 14px/1.6 "Gamila", Tahoma, sans-serif; color: var(--ink); background: #fff; }
+body { margin: 0 auto; max-width: 1000px; padding: 28px 20px 40px; font: 14px/1.6 "Brackets", "Gamila", Tahoma, sans-serif; color: var(--ink); background: #fff; }
 .head { display: flex; align-items: center; gap: 16px; border-bottom: 2px solid var(--ink); padding-bottom: 14px; margin-bottom: 18px; flex-wrap: wrap; }
 .head .logo { height: 54px; }
 .head h1 { margin: 0; font-size: 1.5rem; } .head p { margin: 0; color: var(--muted); }

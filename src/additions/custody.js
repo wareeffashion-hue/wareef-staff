@@ -353,12 +353,13 @@ const money = (v) => Number(v || 0).toLocaleString('en-US', { minimumFractionDig
 /** The custody statement: the receipt the holder signs, its lines and what is left. */
 export function renderCustody(c) {
   const live = c.lines.filter((l) => !l.voided && l.status !== 'rejected');
-  const css = `@font-face { font-family: Gamila; src: url("/fonts/gamila-400.ttf") format("truetype"); font-weight: 400; }
+  const css = `@font-face { font-family: Brackets; src: url("/fonts/brackets.ttf") format("truetype"); unicode-range: U+0028-0029, U+005B-005D, U+007B-007D; }
+@font-face { font-family: Gamila; src: url("/fonts/gamila-400.ttf") format("truetype"); font-weight: 400; }
 @font-face { font-family: Gamila; src: url("/fonts/gamila-700.ttf") format("truetype"); font-weight: 700; }
 @page { size: A4; margin: 0; }
 :root { --ink: #17131f; --muted: #6f6a66; --line: #dcd8d2; --sunk: #f6f4f1; }
 * { box-sizing: border-box; }
-body { margin: 0; background: #ecebe8; font: 13px/1.6 Gamila, Tahoma, sans-serif; color: var(--ink); }
+body { margin: 0; background: #ecebe8; font: 13px/1.6 Brackets, Gamila, Tahoma, sans-serif; color: var(--ink); }
 .doc { position: relative; width: 210mm; min-height: 297mm; margin: 14px auto; padding: 12mm 13mm; background: #fff; }
 .band { position: absolute; inset: 0 0 auto; height: 2.4mm; background: linear-gradient(115deg, #5fe3cb, #86b0ff 28%, #ab86ff 50%, #ff8cc4 74%, #ffc27f); }
 header { display: grid; grid-template-columns: auto 1fr auto; gap: 6mm; align-items: center; border-bottom: 1px solid var(--line); padding-bottom: 3mm; }
@@ -375,7 +376,7 @@ dl { display: grid; grid-template-columns: auto auto; gap: 0 4mm; margin: 0; fon
 .shortage { color: #b02a22; }
 .receipt { background: var(--sunk); border-radius: 3mm; padding: 3mm 5mm; margin: 4mm 0; }
 table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
-th { background: var(--sunk); text-align: start; padding: 1.6mm 2mm; } td { border-bottom: 1px solid var(--line); padding: 1.6mm 2mm; vertical-align: top; }
+th { background: var(--sunk); text-align: start; padding: 1.6mm 2mm; } td.d { white-space: nowrap; } td { border-bottom: 1px solid var(--line); padding: 1.6mm 2mm; vertical-align: top; }
 tr.void td { color: var(--muted); text-decoration: line-through; }
 h3 { font-size: 14px; margin: 6mm 0 2mm; }
 .sign { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8mm; margin-top: 14mm; text-align: center; }
@@ -401,12 +402,12 @@ h3 { font-size: 14px; margin: 6mm 0 2mm; }
     لغرض: <b>${esc(c.purpose)}</b>، وألتزم بتسويتها بالفواتير أو إرجاع المتبقي قبل ${esc(c.due_date)}.</div>
   <h3>حركات العهدة</h3>
   <table><thead><tr><th>التاريخ</th><th>النوع</th><th>البند</th><th>الجهة</th><th>البيان</th><th>المبلغ</th></tr></thead><tbody>
-    ${c.lines.length ? c.lines.map((l) => `<tr class="${l.voided || l.status === 'rejected' ? 'void' : ''}"><td>${esc(l.date)}</td><td>${l.kind === 'expense' ? 'مصروف' : 'مبلغ مرجع'}</td><td>${esc(l.category_name)}</td><td>${esc(l.vendor)}</td>
+    ${c.lines.length ? c.lines.map((l) => `<tr class="${l.voided || l.status === 'rejected' ? 'void' : ''}"><td class="d">${esc(l.date)}</td><td>${l.kind === 'expense' ? 'مصروف' : 'مبلغ مرجع'}</td><td>${esc(l.category_name)}</td><td>${esc(l.vendor)}</td>
       <td>${esc(l.description)}${l.voided ? ` · ملغية: ${esc(l.void_reason)}` : l.status === 'rejected' ? ` · مرفوضة: ${esc(l.response)}` : l.status === 'pending' ? ' · بانتظار الاعتماد' : ''}</td><td>${money(l.amount)}</td></tr>`).join('') : '<tr><td colspan="6">لا توجد حركات بعد</td></tr>'}
     ${live.length ? `<tr><td colspan="5"><b>ذمة المستلم (بعد المعتمد)</b></td><td><b>${money(c.remaining)}</b></td></tr>` : ''}
   </tbody></table>
   ${c.counts?.length ? `<h3>جرد الصندوق</h3><table><thead><tr><th>التاريخ</th><th>المفروض بالصندوق</th><th>الموجود</th><th>الفرق</th><th>جرده</th><th>ملاحظة</th></tr></thead><tbody>
-    ${c.counts.map((k) => `<tr><td>${esc(k.date)}</td><td>${money(k.expected)}</td><td>${money(k.counted)}</td><td class="${k.diff < 0 ? 'shortage' : ''}">${k.diff < 0 ? `عجز ${money(-k.diff)}` : k.diff > 0 ? `زيادة ${money(k.diff)}` : 'مطابق'}</td><td>${esc(k.counted_by || '')}</td><td>${esc(k.note)}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${c.counts.map((k) => `<tr><td class="d">${esc(k.date)}</td><td>${money(k.expected)}</td><td>${money(k.counted)}</td><td class="${k.diff < 0 ? 'shortage' : ''}">${k.diff < 0 ? `عجز ${money(-k.diff)}` : k.diff > 0 ? `زيادة ${money(k.diff)}` : 'مطابق'}</td><td>${esc(k.counted_by || '')}</td><td>${esc(k.note)}</td></tr>`).join('')}</tbody></table>` : ''}
   ${notesSection(c.notes || [])}
   <div class="sign"><div>المستلم<small>${esc(c.holder)}</small></div><div>المحاسب<small>${esc(c.created_name || '')}</small></div><div>المعتمد<small>${c.approved_name && c.status !== 'pending' ? esc(c.approved_name) : ''}</small></div></div>
   <div class="foot"><span>${esc(ORG)} · عهدة ${esc(c.number)}</span><span>${esc(gregorian(c.date))}</span></div>
