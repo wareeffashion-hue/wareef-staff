@@ -18,6 +18,7 @@ import { logChange } from './changelog.js';
 import { gregorian } from './decisions.js';
 import { saveFile } from './vouchers.js';
 import { escHtml as esc, needDate, num, requireFinance, text } from './util.js';
+import { notesFor, notesSection } from './ledger.js';
 
 const ORG = 'مؤسسة تصاميم وريف التجارية';
 const KIND = { opening: 'رصيد افتتاحي', invoice: 'فاتورة مشتريات', credit: 'إشعار دائن', payment: 'سند صرف' };
@@ -184,7 +185,7 @@ export function statement(db, user, id, { from, to } = {}) {
     merchant: summary(db, m), from: f, to: t, opening, closing, rows,
     totals: { invoices: round2(rows.reduce((x, r) => x + (r.kind === 'invoice' ? r.credit : 0), 0)), credits: round2(rows.reduce((x, r) => x + (r.kind === 'credit' ? r.debit : 0), 0)),
       payments: round2(rows.reduce((x, r) => x + (r.kind === 'payment' ? r.debit : 0), 0)) },
-    voided, goods, canVoidAll: user.role === 'admin',
+    voided, goods, notes: notesFor(db, 'merchant', m.id), canVoidAll: user.role === 'admin',
   };
 }
 
@@ -252,6 +253,7 @@ tr.carry td { background: var(--sunk); font-weight: 700; } h3 { font-size: 13.5p
     ${s.voided.map((e) => `<tr><td>${esc(e.date)}</td><td>${esc(KIND[e.kind])}</td><td>${esc(e.ref_no)}</td><td>${money(e.amount)}</td><td>${esc(e.void_reason)}</td></tr>`).join('')}</tbody></table>` : ''}
   ${s.goods.length ? `<h3>حركات البضائع المسجّلة من المستودع (للمطابقة، ما تدخل في الرصيد)</h3><table><thead><tr><th>التاريخ</th><th>النوع</th><th>رقم الفاتورة</th><th>كود المنتج</th><th>العدد</th><th>القيمة</th></tr></thead><tbody>
     ${s.goods.map((g) => `<tr><td>${esc(g.date)}</td><td>${esc(GOODS[g.kind] || g.kind)}</td><td>${esc(g.invoice_no)}</td><td>${esc(g.sku || g.description)}</td><td>${g.quantity}</td><td>${g.value ? money(g.value) : ''}</td></tr>`).join('')}</tbody></table>` : ''}
+  ${notesSection(s.notes || [])}
   <div class="sign"><div>المحاسب</div><div>المدير</div></div>
   <div class="foot"><span>${esc(ORG)} · كشف حساب ${esc(m.name)}</span><span>صدر ${esc(gregorian(localDate()))} ${esc(localTime(Date.now()))}</span></div>
 </article><script src="/print.js"></script></body></html>`;

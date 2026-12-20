@@ -30,6 +30,9 @@ import {
 import {
   addEntry, createMerchant, entryFile, listMerchants, merchantsCsv, renderStatement, statement, updateMerchant, voidEntry,
 } from './merchants.js';
+import {
+  addEntry as addCashEntry, addNote as addTreasuryNote, decideEntry, ledger, ledgerCsv, listNotes as listTreasuryNotes, renderLedger, renderNotes, voidCashEntry, voidNote as voidTreasuryNote,
+} from './ledger.js';
 import { PAGE_HEADERS, isFinance, people, requireFinance, requireSup } from './util.js';
 
 /** Jobs run once a minute by the notifier. */
@@ -173,6 +176,22 @@ export function registerAdditions(r, db) {
     const d = merchantsCsv(db, user, range(url));
     send(res, 200, toCsv(d.sections), { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="merchants-${d.from}-${d.to}.csv"` });
   }, page);
+
+  // ---------------------------------------------------------- cash book and the accountant's notes
+  const noteQuery = (url) => ({ type: url.searchParams.get('type') || '', ref: url.searchParams.get('ref') || '', q: url.searchParams.get('q') || '', ...range(url) });
+  r.get('/api/ledger', ({ url, user }) => ledger(db, user, { account: url.searchParams.get('account'), ...range(url) }), auth);
+  r.post('/api/ledger', async ({ req, user }) => addCashEntry(db, user, await body(req)), auth);
+  r.post('/api/ledger/:id/decide', async ({ req, params, user }) => decideEntry(db, user, params.id, await body(req)), auth);
+  r.post('/api/ledger/:id/void', async ({ req, params, user }) => voidCashEntry(db, user, params.id, await body(req)), auth);
+  r.get('/treasury/ledger', ({ url, res, user }) => send(res, 200, renderLedger(ledger(db, user, { account: url.searchParams.get('account'), ...range(url) })), PAGE_HEADERS), page);
+  r.get('/api/export/ledger', ({ url, res, user }) => {
+    const d = ledgerCsv(db, user, range(url));
+    send(res, 200, toCsv(d.sections), { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="ledger-${d.from}-${d.to}.csv"` });
+  }, page);
+  r.get('/api/treasury-notes', ({ url, user }) => listTreasuryNotes(db, user, noteQuery(url)), auth);
+  r.post('/api/treasury-notes', async ({ req, user }) => addTreasuryNote(db, user, await body(req)), auth);
+  r.post('/api/treasury-notes/:id/void', async ({ req, params, user }) => voidTreasuryNote(db, user, params.id, await body(req)), auth);
+  r.get('/treasury/notes', ({ url, res, user }) => send(res, 200, renderNotes(listTreasuryNotes(db, user, noteQuery(url))), PAGE_HEADERS), page);
 
   // ---------------------------------------------------------- finance, delegated deductions, notes
   r.get('/api/finance', ({ url, user }) => financeOverview(db, user, { month: url.searchParams.get('month') }), auth);

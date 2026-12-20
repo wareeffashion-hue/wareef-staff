@@ -805,6 +805,42 @@ const MIGRATIONS = [
   CREATE INDEX IF NOT EXISTS vouchers_merchant ON vouchers(merchant_id);
     `);
   },
+  // v21 — the accountant's cash book and notes (2026-12-20). Money that comes into the cash box or the bank,
+  // and moves between them, is entered here (money going out is a payment voucher). Entries go through the
+  // owner's approval like vouchers and are voided with a reason, never deleted. Notes are kept the same way.
+  `
+  CREATE TABLE IF NOT EXISTS cash_entries (
+    id INTEGER PRIMARY KEY,
+    date TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('in', 'transfer')),
+    account TEXT NOT NULL CHECK (account IN ('cash', 'bank')),
+    to_account TEXT CHECK (to_account IN ('cash', 'bank')),
+    amount REAL NOT NULL CHECK (amount > 0),
+    source TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'void')),
+    response TEXT NOT NULL DEFAULT '',
+    void_reason TEXT NOT NULL DEFAULT '',
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL,
+    decided_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    decided_at INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS cash_entries_date ON cash_entries(date);
+  CREATE TABLE IF NOT EXISTS treasury_notes (
+    id INTEGER PRIMARY KEY,
+    date TEXT NOT NULL,
+    ref_type TEXT NOT NULL DEFAULT 'general' CHECK (ref_type IN ('general', 'voucher', 'custody', 'merchant')),
+    ref_id INTEGER,
+    body TEXT NOT NULL,
+    voided INTEGER NOT NULL DEFAULT 0,
+    void_reason TEXT NOT NULL DEFAULT '',
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS treasury_notes_ref ON treasury_notes(ref_type, ref_id);
+  CREATE INDEX IF NOT EXISTS treasury_notes_date ON treasury_notes(date);
+  `,
 ];
 
 export function openDb(path) {
