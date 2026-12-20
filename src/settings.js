@@ -181,6 +181,19 @@ export function allPeriods(schedule) {
   return [...map].map(([id, name]) => ({ id, name }));
 }
 
+/**
+ * Ready-made job roles for the staff screen: picking one ticks its permissions, which stay editable.
+ * None of them signs decisions: that permission is always given on its own.
+ */
+export const JOB_ROLES = [
+  { key: 'accountant', name: 'محاسب', perms: ['accountant'] },
+  { key: 'supervisor', name: 'مشرف', perms: ['supervisor', 'deduct_record', 'requests'] },
+  { key: 'warehouse', name: 'أمين مستودع', perms: ['stock', 'scan', 'exchanges', 'shortages'] },
+  { key: 'operations', name: 'موظف عمليات وخدمة عملاء', perms: ['orders', 'requests', 'exchanges'] },
+  { key: 'staff', name: 'موظف', perms: [] },
+];
+export const jobRoleName = (key) => JOB_ROLES.find((r) => r.key === key)?.name || '';
+
 /** Every permission an employee can hold, for the staff screen. */
 export function permissionList(settings) {
   return [
@@ -190,6 +203,7 @@ export function permissionList(settings) {
     { key: 'exchanges', name: 'الاستبدال والاسترجاع: تسجيل أرقام شحنات الإرجاع ومتابعة وصولها' },
     { key: 'scan', name: 'مسح الباركود: الشحنات الطالعة ومرتجعات العملاء (تُحسب تلقائياً)' },
     { key: 'supervisor', name: 'مشرف: يتابع الحضور والعمليات والطلبات والتذاكر، بدون الرواتب والخصومات والإعدادات' },
+    { key: 'sign_decisions', name: 'إصدار القرارات الإدارية بتوقيع المدير وختم المؤسسة (يحتاج صلاحية مشرف)' },
     { key: 'accountant', name: 'الحسابات والمالية: الرواتب والقسائم والخصومات والسلف، وتسجيل السلف والسداد' },
     { key: 'payroll_reopen', name: 'فتح مسيّر شهر مقفل وإعادة إقفاله (للحسابات، والسبب إجباري)' },
     { key: 'deduct_record', name: 'تسجيل خصومات وملاحظات على الموظفين (الخصم لا يُعتمد إلا بموافقة المشرف)' },

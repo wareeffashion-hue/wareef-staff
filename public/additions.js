@@ -207,13 +207,13 @@ async function decisions() {
   const [d, ppl] = await Promise.all([C.api('/api/decisions'), C.api('/api/staff-names')]);
   const pg = C.render(`
     <div class="topline"><h1>القرارات الإدارية</h1><div class="tools"><button class="btn" id="dc-new" type="button">${C.icon('stamp')}قرار جديد</button></div></div>
-    <section class="panel"><header><h2>القرارات</h2><span class="muted small">القرار يصدر بالقالب الرسمي برقم تسلسلي، ويوصل الموظف رابط يقرأه ويقرّ بالاطلاع، وملف PDF على واتساب</span></header>
+    <section class="panel"><header><h2>القرارات</h2><span class="muted small">القرار يصدر بالقالب الرسمي برقم تسلسلي، ويوصل الموظف رابط يقرأه ويقرّ بالاطلاع، وملف PDF على واتساب. التوقيع والختم يطلعون بعد الإصدار، والإصدار للمدير ولمن عنده صلاحية التوقيع${d.canIssue ? '' : '، فمسوداتك توصل المدير يصدرها'}</span></header>
       ${d.decisions.length ? `<div class="list">${d.decisions.map((x) => `<div class="item">
         <div class="top"><b>${C.esc(x.title)}</b>${x.status === 'issued' ? C.pill(x.number, 'good') : C.pill('مسودة', 'warn')}</div>
         <div class="muted small">${x.status === 'issued' ? `صدر ${when(x.issued_at)} · ${C.int(x.recipients)} موظف · الملف وصل ${C.int(x.files_sent)} · فتحه ${C.int(x.seen)} · أقرّ ${C.int(x.acked)}` : `أُنشئ ${when(x.created_at)}${x.by_name ? ` · ${C.esc(x.by_name)}` : ''}`}</div>
         ${x.status === 'issued' ? `<div class="ad-bar"><i style="width:${x.recipients ? Math.round((x.acked / x.recipients) * 100) : 0}%"></i></div>` : ''}
         <div class="acts"><a class="link" href="/decision/${x.id}" target="_blank" rel="noopener">معاينة</a><a class="link" href="/decision/${x.id}/pdf" target="_blank" rel="noopener">PDF</a>
-          ${x.status === 'draft' ? `<button class="link" data-edit="${x.id}">تعديل</button><button class="link" data-issue="${x.id}"><b>إصدار وإرسال</b></button><button class="link bad" data-del="${x.id}">حذف</button>`
+          ${x.status === 'draft' ? `<button class="link" data-edit="${x.id}">تعديل</button>${d.canIssue ? `<button class="link" data-issue="${x.id}"><b>إصدار وإرسال</b></button>` : '<span class="muted small">بانتظار إصدار المدير</span>'}<button class="link bad" data-del="${x.id}">حذف</button>`
             : `<button class="link" data-track="${x.id}">متابعة الإقرارات</button>`}</div>
       </div>`).join('')}</div>` : '<p class="empty">ما في قرارات بعد. اضغط «قرار جديد»</p>'}
     </section>`);
