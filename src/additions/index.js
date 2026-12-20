@@ -27,6 +27,9 @@ import {
 import {
   addLine, countCash, createCustody, custodyCsv, custodyDetail, custodyTick, decideLine, lineFile, listCustody, renderCustody, voidCustody, voidLine,
 } from './custody.js';
+import {
+  addEntry, createMerchant, entryFile, listMerchants, merchantsCsv, renderStatement, statement, updateMerchant, voidEntry,
+} from './merchants.js';
 import { PAGE_HEADERS, isFinance, people, requireFinance, requireSup } from './util.js';
 
 /** Jobs run once a minute by the notifier. */
@@ -151,6 +154,24 @@ export function registerAdditions(r, db) {
   r.get('/api/export/custody', ({ url, res, user }) => {
     const d = custodyCsv(db, user, { from: url.searchParams.get('from'), to: url.searchParams.get('to') });
     send(res, 200, toCsv(d.sections), { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="custody-${d.from}-${d.to}.csv"` });
+  }, page);
+
+  // ---------------------------------------------------------- merchant accounts
+  const range = (url) => ({ from: url.searchParams.get('from'), to: url.searchParams.get('to') });
+  r.get('/api/merchants', ({ url, user }) => listMerchants(db, user, { all: url.searchParams.get('all') === '1' }), auth);
+  r.post('/api/merchants', async ({ req, user }) => createMerchant(db, user, await body(req)), auth);
+  r.put('/api/merchants/:id', async ({ req, params, user }) => updateMerchant(db, user, params.id, await body(req)), auth);
+  r.get('/api/merchants/:id', ({ url, params, user }) => statement(db, user, params.id, range(url)), auth);
+  r.post('/api/merchants/:id/entries', async ({ req, params, user }) => addEntry(db, user, params.id, await body(req)), auth);
+  r.post('/api/merchant-entries/:id/void', async ({ req, params, user }) => voidEntry(db, user, params.id, await body(req)), auth);
+  r.get('/merchant-file/:id', ({ params, res, user }) => {
+    const f = entryFile(db, user, params.id);
+    send(res, 200, f.buf, { 'Content-Type': f.type, 'Cache-Control': 'private, no-store' });
+  }, page);
+  r.get('/merchant/:id', ({ url, params, res, user }) => send(res, 200, renderStatement(statement(db, user, params.id, range(url))), PAGE_HEADERS), page);
+  r.get('/api/export/merchants', ({ url, res, user }) => {
+    const d = merchantsCsv(db, user, range(url));
+    send(res, 200, toCsv(d.sections), { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="merchants-${d.from}-${d.to}.csv"` });
   }, page);
 
   // ---------------------------------------------------------- finance, delegated deductions, notes

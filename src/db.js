@@ -767,6 +767,44 @@ const MIGRATIONS = [
   CREATE INDEX IF NOT EXISTS custody_counts_custody ON custody_counts(custody_id, id);
     `);
   },
+  // v20 — merchant accounts (2026-12-20): merchants with an opening balance, their purchase invoices and
+  // credit notes, and payment vouchers tied to a merchant. Entries are voided with a reason, never deleted.
+  (db) => {
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('vouchers') WHERE name = 'merchant_id'").get()) db.exec('ALTER TABLE vouchers ADD COLUMN merchant_id INTEGER');
+    db.exec(`
+  CREATE TABLE IF NOT EXISTS merchants (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    vat_number TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '',
+    terms_days INTEGER NOT NULL DEFAULT 30,
+    opening_balance REAL NOT NULL DEFAULT 0,
+    opening_date TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    active INTEGER NOT NULL DEFAULT 1,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS merchant_entries (
+    id INTEGER PRIMARY KEY,
+    merchant_id INTEGER NOT NULL REFERENCES merchants(id),
+    date TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('invoice', 'credit')),
+    ref_no TEXT NOT NULL DEFAULT '',
+    amount REAL NOT NULL CHECK (amount > 0),
+    vat REAL NOT NULL DEFAULT 0 CHECK (vat >= 0),
+    due_date TEXT,
+    description TEXT NOT NULL DEFAULT '',
+    attachment TEXT,
+    voided INTEGER NOT NULL DEFAULT 0,
+    void_reason TEXT NOT NULL DEFAULT '',
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS merchant_entries_merchant ON merchant_entries(merchant_id, date);
+  CREATE INDEX IF NOT EXISTS vouchers_merchant ON vouchers(merchant_id);
+    `);
+  },
 ];
 
 export function openDb(path) {

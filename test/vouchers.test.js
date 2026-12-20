@@ -118,7 +118,11 @@ test('only the owner approves; approved money counts; the accountant can no long
 });
 
 test('the owner\'s own voucher is approved as written; a merchant payment is not an expense', async () => {
-  const r = await admin('POST', '/api/vouchers', { ...voucher, payee: 'مؤسسة الأقمشة', category: 'merchant', method: 'cheque', method_ref: '000412', amount: 5000, vat: 0, description: 'دفعة على فاتورة 77' });
+  assert.equal((await admin('POST', '/api/vouchers', { ...voucher, payee: 'مؤسسة الأقمشة', category: 'merchant', method: 'cheque', amount: 5000 })).status, 400, 'a merchant payment names a merchant from the list');
+  const mid = Number(db.prepare("INSERT INTO merchants (name, opening_date, created_at) VALUES ('مؤسسة الأقمشة', ?, ?)").run(localDate(), Date.now()).lastInsertRowid);
+  const r = await admin('POST', '/api/vouchers', { ...voucher, payee: 'أي اسم', merchant_id: mid, category: 'merchant', method: 'cheque', method_ref: '000412', amount: 5000, vat: 0, description: 'دفعة على فاتورة 77' });
+  assert.equal(r.body.voucher.payee, 'مؤسسة الأقمشة', 'the merchant\'s own name');
+  assert.equal(r.body.voucher.merchant_id, mid);
   assert.equal(r.body.voucher.status, 'approved');
   assert.equal(r.body.voucher.number, `ص-${year}-0002`);
   const list = (await admin('GET', '/api/vouchers')).body;

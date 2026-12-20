@@ -586,7 +586,8 @@ function voucherForm(d, v = null) {
   return `<form class="form" id="${v ? 'vcE' : 'vcF'}">
     <div class="row"><label class="f">التاريخ<input type="date" name="date" value="${v ? v.date : C.today()}" required></label>
       <label class="f">البند<select name="category" required>${C.opt('', 'اختر البند', v?.category || '')}${Object.entries(d.categories).map(([k, l]) => C.opt(k, l, v?.category || '')).join('')}</select></label></div>
-    <label class="f">يُصرف للسيد / السادة<input name="payee" maxlength="120" required value="${val('payee')}" placeholder="اسم المستفيد أو الجهة"></label>
+    <label class="f" data-payee ${v?.category === 'merchant' ? 'hidden' : ''}>يُصرف للسيد / السادة<input name="payee" maxlength="120" ${v?.category === 'merchant' ? '' : 'required'} value="${val('payee')}" placeholder="اسم المستفيد أو الجهة"></label>
+    <label class="f" data-mer ${v?.category === 'merchant' ? '' : 'hidden'}>التاجر أو المورد<select name="merchant_id">${C.opt('', d.merchants.length ? 'اختر التاجر' : 'أضف التاجر أول من تبويب «التجار»', v?.merchant_id || '')}${d.merchants.map((m) => C.opt(m.id, m.name, v?.merchant_id || '')).join('')}</select></label>
     <div class="row"><label class="f">المبلغ شامل الضريبة (ر.س)<input type="number" name="amount" min="0.01" step="0.01" required value="${val('amount')}"></label>
       <label class="f">منه ضريبة القيمة المضافة<input type="number" name="vat" min="0" step="0.01" value="${v ? v.vat || '' : ''}" placeholder="0"></label></div>
     <label class="check"><input type="checkbox" data-vat15>المبلغ يشمل ضريبة 15% (احسبها لي)</label>
@@ -605,6 +606,11 @@ function wireVoucherForm(form, onSave) {
   const auto = C.$('[data-vat15]', form);
   const calc = () => { if (auto.checked && amount.value) vat.value = (Math.round((Number(amount.value) * 15 / 115) * 100) / 100).toFixed(2); };
   auto.onchange = calc; amount.oninput = calc;
+  // a merchant payment picks the merchant from the list, so it lands on their account
+  const cat = C.$('[name=category]', form);
+  const payee = C.$('[name=payee]', form);
+  const pick = () => { const m = cat.value === 'merchant'; C.$('[data-mer]', form).hidden = !m; C.$('[data-payee]', form).hidden = m; payee.required = !m; C.$('[name=merchant_id]', form).required = m; };
+  cat.addEventListener('change', pick); pick();
   form.onsubmit = async (e) => {
     e.preventDefault();
     const body = C.formData(form);
@@ -738,6 +744,102 @@ async function custodyTab(pg, d) {
   }; });
 }
 
+// ------------------------------------------------------------------ merchant accounts
+const ENT = { opening: 'رصيد افتتاحي', invoice: 'فاتورة مشتريات', credit: 'إشعار دائن', payment: 'سند صرف' };
+
+async function merchantsTab(pg, d) {
+  const all = sessionStorage.getItem('mr-all') === '1';
+  const mr = await C.api(`/api/merchants${all ? '?all=1' : ''}`);
+  const box = C.$('#tr-merchants', pg);
+  const owed = (m) => (m.balance < 0 ? `<span class="pill info">دفعة مقدمة ${C.money(-m.balance)}</span>` : `<b>${C.money(m.balance)}</b>`);
+  box.innerHTML = `
+    <div class="kpis">
+      <div class="kpi"><b>${C.money(mr.totals.owed)}</b><span>المستحق للتجار</span></div>
+      <div class="kpi ${mr.totals.overdue ? 'bad' : ''}"><b>${C.money(mr.totals.overdue)}</b><span>منه متأخر عن الاستحقاق</span></div>
+      <div class="kpi"><b>${C.money(mr.totals.advance)}</b><span>دفعات مقدمة عند التجار</span></div>
+      <div class="kpi"><b>${C.int(mr.merchants.length)}</b><span>${all ? 'كل التجار' : 'تجار نشطين'}</span></div></div>
+    <div class="grid2">
+      <section class="panel"><header><h2>تاجر جديد</h2></header>
+        <form class="form" id="mrF">
+          <label class="f">اسم التاجر أو المورد<input name="name" maxlength="120" required></label>
+          <div class="row"><label class="f">الرقم الضريبي (اختياري)<input name="vat_number" inputmode="numeric" maxlength="15" placeholder="15 رقماً"></label>
+            <label class="f">الجوال<input name="phone" inputmode="tel" maxlength="30"></label></div>
+          <div class="row"><label class="f">مدة السداد (يوم)<input type="number" name="terms_days" min="0" max="365" value="30"></label>
+            <label class="f">الرصيد الافتتاحي (ر.س)<input type="number" name="opening_balance" step="0.01" placeholder="0"></label></div>
+          <label class="f">تاريخ الرصيد الافتتاحي<input type="date" name="opening_date" value="${C.today()}"></label>
+          <p class="muted small">الرصيد الافتتاحي هو المستحق للتاجر يوم فتح الحساب، واكتبه بالسالب إذا كانت عنده دفعة مقدمة لنا. ما يتغير بعد فتح الحساب.</p>
+          <label class="f">ملاحظة<input name="note" maxlength="400"></label>
+          <button class="btn" type="submit">إضافة التاجر</button></form></section>
+      <section class="panel"><header><h2>حسابات التجار</h2><div class="acts">
+          <div class="seg" role="tablist">${[['0', 'النشطين'], ['1', 'الكل']].map(([k, l]) => `<button type="button" data-mall="${k}" class="${(all ? '1' : '0') === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+          <a class="btn sm ghost" href="/api/export/merchants">تصدير Excel</a></div></header>
+        ${mr.merchants.length ? `<div class="list">${mr.merchants.map((m) => `<div class="item"><div class="top"><b>${C.esc(m.name)}</b>${m.active ? '' : '<span class="pill">موقوف</span>'}</div>
+          <div class="cu-nums"><span>المستحق ${owed(m)}</span>${m.overdue ? `<span class="pill bad">متأخر ${C.money(m.overdue)} من ${C.fmtDate(m.oldestDue)}</span>` : ''}<span class="muted">يسدد خلال ${C.int(m.terms_days)} يوم</span></div>
+          ${m.vat_number || m.phone ? `<div class="muted small">${[m.vat_number && `الرقم الضريبي ${C.esc(m.vat_number)}`, m.phone && C.esc(m.phone)].filter(Boolean).join(' · ')}</div>` : ''}
+          <div class="acts">${m.active ? `<button class="btn sm" data-inv="${m.id}">فاتورة مشتريات</button><button class="btn sm ghost" data-cred="${m.id}">إشعار دائن</button>` : ''}
+            <button class="link" data-mov="${m.id}">الحركات</button><a class="link" href="/merchant/${m.id}" target="_blank" rel="noopener">كشف الحساب</a>
+            <button class="link" data-medit="${m.id}">تعديل</button></div></div>`).join('')}</div>` : '<p class="empty">ما فيه تجار مضافين</p>'}
+        <p class="muted small">الفواتير والإشعارات الدائنة تنسجل هنا، والسداد يكون بسند صرف بند «دفعة لتاجر أو مورد»، وما ينزل من الحساب إلا بعد اعتماده. السداد يغطي أقدم فاتورة أول.</p>
+      </section>
+    </div>`;
+  const byId = (id) => mr.merchants.find((m) => m.id === Number(id));
+  C.$$('[data-mall]', box).forEach((b) => { b.onclick = () => { sessionStorage.setItem('mr-all', b.dataset.mall); C.refresh(); }; });
+  C.$('#mrF', box).onsubmit = async (e) => { e.preventDefault(); if (await C.act(C.$('button[type=submit]', e.target), () => C.api('/api/merchants', { method: 'POST', body: C.formData(e.target) }), 'انضاف التاجر')) C.refresh(); };
+  const entry = (kind) => (b) => { b.onclick = () => {
+    const m = byId(b.dataset[kind === 'invoice' ? 'inv' : 'cred']);
+    C.modal(`${kind === 'invoice' ? 'فاتورة مشتريات' : 'إشعار دائن'} · ${m.name}`, `<form class="form" id="meF">
+        <div class="row"><label class="f">التاريخ<input type="date" name="date" value="${C.today()}" required></label>
+          <label class="f">${kind === 'invoice' ? 'رقم فاتورة التاجر' : 'رقم الإشعار (اختياري)'}<input name="ref_no" maxlength="60" ${kind === 'invoice' ? 'required' : ''}></label></div>
+        <div class="row"><label class="f">المبلغ شامل الضريبة (ر.س)<input type="number" name="amount" min="0.01" step="0.01" required></label>
+          <label class="f">منه الضريبة<input type="number" name="vat" min="0" step="0.01" placeholder="0"></label></div>
+        ${kind === 'invoice' ? `<label class="f">تاريخ الاستحقاق<input type="date" name="due_date" value="${C.addDays(C.today(), m.terms_days)}"></label>` : ''}
+        <label class="f">البيان<input name="description" maxlength="400" placeholder="${kind === 'invoice' ? 'مثال: 40 قطعة فساتين سهرة' : 'مثال: مرتجع 5 قطع أو خصم'}"></label>
+        <label class="f">صورة ${kind === 'invoice' ? 'الفاتورة' : 'الإشعار'} (اختياري)<input type="file" accept="image/*" data-file></label>
+        <button class="btn" type="submit">حفظ</button></form>`, (dl) => {
+      const form = C.$('#meF', dl);
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        const body = { ...C.formData(form), kind };
+        const file = C.$('[data-file]', form).files[0];
+        const r = await C.act(C.$('button[type=submit]', form), async () => { if (file) body.attachment = await shrink(file, 1600); return C.api(`/api/merchants/${m.id}/entries`, { method: 'POST', body }); }, 'تم التسجيل');
+        if (r) { dl.close(); C.refresh(); }
+      };
+    });
+  }; };
+  C.$$('[data-inv]', box).forEach(entry('invoice'));
+  C.$$('[data-cred]', box).forEach(entry('credit'));
+  C.$$('[data-medit]', box).forEach((b) => { b.onclick = () => {
+    const m = byId(b.dataset.medit);
+    C.modal(`تعديل ${m.name}`, `<form class="form" id="mrE">
+        <label class="f">الاسم<input name="name" maxlength="120" required value="${C.esc(m.name)}"></label>
+        <div class="row"><label class="f">الرقم الضريبي<input name="vat_number" inputmode="numeric" maxlength="15" value="${C.esc(m.vat_number)}"></label>
+          <label class="f">الجوال<input name="phone" maxlength="30" value="${C.esc(m.phone)}"></label></div>
+        <label class="f">مدة السداد (يوم)<input type="number" name="terms_days" min="0" max="365" value="${m.terms_days}"></label>
+        <label class="f">ملاحظة<input name="note" maxlength="400" value="${C.esc(m.note)}"></label>
+        <label class="check"><input type="checkbox" name="active" ${m.active ? 'checked' : ''}>الحساب نشط</label>
+        <label class="f">سبب التعديل<input name="reason" maxlength="300"></label>
+        <button class="btn" type="submit">حفظ</button></form>`, (dl) => {
+      C.$('#mrE', dl).onsubmit = async (e) => {
+        e.preventDefault();
+        const body = C.formData(e.target);
+        body.active = e.target.active.checked;
+        if (await C.act(C.$('button[type=submit]', e.target), () => C.api(`/api/merchants/${m.id}`, { method: 'PUT', body }), 'تم الحفظ')) { dl.close(); C.refresh(); }
+      };
+    });
+  }; });
+  C.$$('[data-mov]', box).forEach((b) => { b.onclick = async () => {
+    const m = byId(b.dataset.mov);
+    const s = await C.api(`/api/merchants/${m.id}`);
+    C.modal(`حركات ${m.name}`, `<p class="small">من ${C.fmtDate(s.from)} إلى ${C.fmtDate(s.to)} · رصيد أول الفترة <b>${C.money(s.opening)}</b> · الرصيد الحين <b>${C.money(s.closing)}</b></p>
+      ${C.table(['التاريخ', 'النوع', 'المرجع', 'مدين', 'دائن', 'الرصيد', ''], s.rows.map((r) => `<tr><td>${C.fmtDate(r.date)}</td><td>${C.esc(ENT[r.kind])}</td><td>${C.esc(r.ref)}${r.attachment ? ` <a class="link" href="/merchant-file/${r.id}" target="_blank" rel="noopener">الصورة</a>` : ''}</td>
+        <td>${r.debit ? C.money(r.debit) : ''}</td><td>${r.credit ? C.money(r.credit) : ''}</td><td><b>${C.money(r.balance)}</b></td>
+        <td>${['invoice', 'credit'].includes(r.kind) && (s.canVoidAll || r.created_by === me().id) ? `<button class="link" data-evoid="${r.id}">إلغاء</button>` : ''}</td></tr>`), { empty: 'ما فيه حركات في الفترة' })}
+      ${s.voided.length ? `<p class="muted small">${C.int(s.voided.length)} حركة ملغية في الفترة تطلع في كشف الحساب مع سببها.</p>` : ''}`, (dl) => {
+      C.$$('[data-evoid]', dl).forEach((x) => { x.onclick = async () => { const why = askReason('سبب إلغاء الحركة (تبقى محفوظة في الكشف)'); if (why && await C.act(x, () => C.api(`/api/merchant-entries/${x.dataset.evoid}/void`, { method: 'POST', body: { reason: why } }), 'أُلغيت الحركة')) { dl.close(); C.refresh(); } }; });
+    });
+  }; });
+}
+
 async function treasury() {
   const picked = sessionStorage.getItem('tr-month');
   const tab = sessionStorage.getItem('tr-tab') || 'vouchers';
@@ -746,7 +848,7 @@ async function treasury() {
   const list = d.vouchers;
   const pg = C.render(`
     <div class="topline"><h1>السندات والمصروفات</h1><div class="tools">
-      <div class="seg" role="tablist">${[['vouchers', 'سندات الصرف'], ['custody', 'العهد'], ['expenses', 'المصروفات']].map(([k, l]) => `<button type="button" data-tab="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="seg" role="tablist">${[['vouchers', 'سندات الصرف'], ['custody', 'العهد'], ['merchants', 'التجار'], ['expenses', 'المصروفات']].map(([k, l]) => `<button type="button" data-tab="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div>
       <input type="month" id="tr-month" value="${d.month}" aria-label="الشهر"></div></div>
     <div class="kpis">
       <div class="kpi"><b>${C.money(d.totals.expenses)}</b><span>المصروفات المعتمدة</span></div>
@@ -755,7 +857,7 @@ async function treasury() {
       <div class="kpi"><b>${C.money(d.totals.vat)}</b><span>ضريبة المشتريات</span></div>
       <div class="kpi ${d.pending ? 'warn' : ''}"><b>${C.int(d.pending)}</b><span>${d.canDecide ? 'بانتظار اعتمادك' : 'بانتظار الاعتماد'}</span></div></div>
     <p class="muted small">الفترة من ${C.esc(d.period.from)} إلى ${C.esc(d.period.to)} · السند المعتمد فقط ينحسب، والسندات ما تنحذف: الإلغاء يحفظ الرقم والسبب.</p>
-    ${tab === 'custody' ? '<div id="tr-custody"><p class="muted">جاري التحميل…</p></div>' : tab === 'vouchers' ? `
+    ${tab === 'custody' ? '<div id="tr-custody"><p class="muted">جاري التحميل…</p></div>' : tab === 'merchants' ? '<div id="tr-merchants"><p class="muted">جاري التحميل…</p></div>' : tab === 'vouchers' ? `
     <div class="grid2">
       <section class="panel"><header><h2>سند صرف جديد</h2></header>${voucherForm(d)}</section>
       <section class="panel"><header><h2>سندات الشهر</h2><a class="btn sm ghost" href="/api/export/vouchers?from=${d.period.from}&to=${d.period.to}">تصدير Excel</a></header>
@@ -776,6 +878,7 @@ async function treasury() {
     </section>`}`);
   const byId = (id) => list.find((v) => v.id === Number(id));
   if (tab === 'custody') await custodyTab(pg, d);
+  if (tab === 'merchants') await merchantsTab(pg, d);
   C.$('#tr-month', pg).onchange = (e) => { sessionStorage.setItem('tr-month', e.target.value || C.today().slice(0, 7)); C.refresh(); };
   C.$$('[data-tab]', pg).forEach((b) => { b.onclick = () => { sessionStorage.setItem('tr-tab', b.dataset.tab); C.refresh(); }; });
   const f = C.$('#vcF', pg);
