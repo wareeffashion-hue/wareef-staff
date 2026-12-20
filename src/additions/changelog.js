@@ -4,14 +4,14 @@ import { HttpError } from '../http.js';
 import { addDays, at, localDate } from '../time.js';
 import { isFinance, isSup, needDate, text } from './util.js';
 
-export const AREAS = { attendance: 'الحضور والانصراف', salary: 'الرواتب والخصومات', returns: 'الاسترجاع والمرتجعات' };
+export const AREAS = { attendance: 'الحضور والانصراف', salary: 'الرواتب والخصومات', returns: 'الاسترجاع والمرتجعات', treasury: 'السندات والمصروفات' };
 
 const show = (v) => (v === null || v === undefined ? '' : typeof v === 'object' ? Object.entries(v).filter(([, x]) => x !== '' && x !== null && x !== undefined).map(([k, x]) => `${k}: ${x}`).join(' · ') : String(v));
 
 /**
  * @param {object} c
  * @param {object} c.actor   the user making the change
- * @param {'attendance'|'salary'|'returns'} c.area
+ * @param {'attendance'|'salary'|'returns'|'treasury'} c.area
  * @param {string} c.action  short Arabic label of what happened
  * @param {number|null} [c.target] employee the change is about
  * @param {string} [c.ref]   what was changed (e.g. "بصمة 07:02", "طلب 5521")
@@ -29,7 +29,7 @@ export function logChange(db, { actor, area, action, target = null, ref = '', be
 /** Areas a user may read: salary for the owner and accounts; attendance and returns for supervisors too. */
 export const areasFor = (user) => [
   ...(isSup(user) ? ['attendance', 'returns'] : []),
-  ...(isFinance(user) ? ['salary'] : []),
+  ...(isFinance(user) ? ['salary', 'treasury'] : []),
   ...(user.role === 'admin' ? ['attendance', 'returns'] : []),
 ].filter((a, i, all) => all.indexOf(a) === i);
 

@@ -22,6 +22,7 @@ const NEW_ICONS = {
   note: '<path d="M5 4h10l4 4v12H5z"/><path d="M15 4v4h4M8 12h8M8 16h5"/>',
   alert: '<path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17v.01"/>',
   shift: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M9 15l2 2 4-4"/>',
+  receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/>',
 };
 
 const CORR = { in: 'حضور', out: 'انصراف', leave: 'خروج مؤقت', back: 'عودة' };
@@ -120,6 +121,7 @@ export function addNav(items) {
   if (canShortages()) add.push(['shortages', 'المنتجات غير المتوفرة', 'pkg']);
   if (isSup()) add.push(['shifts', 'استثناءات الدوام', 'shift'], ['decisions', 'القرارات', 'stamp'], ['broadcast', 'رسالة واتساب', 'mega']);
   if (isFinance() && me().role !== 'admin') add.push(['finance', 'الحسابات', 'calc']);
+  if (isFinance()) add.push(['treasury', 'السندات والمصروفات', 'receipt']);
   if (isSup() || isFinance()) add.push(['changes', 'سجل التعديلات', 'history']);
   const keys = new Set(items.map(([k]) => k));
   const fresh = add.filter(([k]) => !keys.has(k));
@@ -130,7 +132,7 @@ export function addNav(items) {
 export function mountAdditions(ctx) {
   C = ctx;
   Object.assign(C.ICONS, NEW_ICONS);
-  Object.assign(C.PAGES, { changes, broadcast, decisions, shortages, profile, approvals, record, finance, cases, shifts });
+  Object.assign(C.PAGES, { changes, broadcast, decisions, shortages, profile, approvals, record, finance, treasury, cases, shifts });
   // the owner's settings page gets one more panel: show or hide deduction amounts from employees
   const settingsPage = C.PAGES.settings;
   if (settingsPage) C.PAGES.settings = async () => { await settingsPage(); await settingsPanel(); };
@@ -574,6 +576,91 @@ async function finance() {
   if (lock) lock.onclick = async () => { if (confirm(`إقفال مسيّر ${d.month}؟ تتجمّد الأرقام وتوصل القسائم للموظفين.`) && await C.act(lock, () => C.api('/api/payroll/close', { method: 'POST', body: { month: d.month } }), 'أُقفل الشهر')) C.refresh(); };
   C.$('#fn-kind', pg).onchange = (e) => { C.$('#fn-sal-l', pg).hidden = e.target.value !== 'repayment'; };
   C.$('#fnL', pg).onsubmit = async (e) => { e.preventDefault(); if (await C.act(C.$('button[type=submit]', e.target), () => C.api('/api/finance/debts', { method: 'POST', body: C.formData(e.target) }), 'تم الحفظ ووصل الموظف إشعار')) C.refresh(); };
+}
+
+// ------------------------------------------------------------------ payment vouchers and expenses
+const VST = { pending: ['بانتظار الاعتماد', 'warn'], approved: ['معتمد', 'good'], rejected: ['مرفوض', 'bad'], void: ['ملغي', ''] };
+
+function voucherForm(d, v = null) {
+  const val = (k, f = '') => C.esc(v ? v[k] ?? f : f);
+  return `<form class="form" id="${v ? 'vcE' : 'vcF'}">
+    <div class="row"><label class="f">التاريخ<input type="date" name="date" value="${v ? v.date : C.today()}" required></label>
+      <label class="f">البند<select name="category" required>${C.opt('', 'اختر البند', v?.category || '')}${Object.entries(d.categories).map(([k, l]) => C.opt(k, l, v?.category || '')).join('')}</select></label></div>
+    <label class="f">يُصرف للسيد / السادة<input name="payee" maxlength="120" required value="${val('payee')}" placeholder="اسم المستفيد أو الجهة"></label>
+    <div class="row"><label class="f">المبلغ شامل الضريبة (ر.س)<input type="number" name="amount" min="0.01" step="0.01" required value="${val('amount')}"></label>
+      <label class="f">منه ضريبة القيمة المضافة<input type="number" name="vat" min="0" step="0.01" value="${v ? v.vat || '' : ''}" placeholder="0"></label></div>
+    <label class="check"><input type="checkbox" data-vat15>المبلغ يشمل ضريبة 15% (احسبها لي)</label>
+    <div class="row"><label class="f">طريقة الدفع<select name="method">${Object.entries(d.methods).map(([k, l]) => C.opt(k, l, v?.method || 'cash')).join('')}</select></label>
+      <label class="f">رقم الشيك أو مرجع التحويل<input name="method_ref" maxlength="60" value="${val('method_ref')}"></label></div>
+    <label class="f">الرقم الضريبي للمورد (اختياري)<input name="payee_vat" inputmode="numeric" maxlength="15" value="${val('payee_vat')}" placeholder="15 رقماً"></label>
+    <label class="f">وذلك مقابل<textarea name="description" rows="2" maxlength="600">${val('description')}</textarea></label>
+    <label class="f">${v?.attachment ? 'تغيير صورة الفاتورة' : 'صورة الفاتورة أو الإيصال (اختياري)'}<input type="file" accept="image/*" data-file></label>
+    ${v ? '<label class="f">سبب التعديل<input name="reason" maxlength="300" required></label>' : ''}
+    <button class="btn" type="submit">${v ? 'حفظ التعديل' : d.canDecide ? 'حفظ السند (معتمد)' : 'حفظ وإرسال للاعتماد'}</button></form>`;
+}
+
+function wireVoucherForm(form, onSave) {
+  const amount = C.$('[name=amount]', form);
+  const vat = C.$('[name=vat]', form);
+  const auto = C.$('[data-vat15]', form);
+  const calc = () => { if (auto.checked && amount.value) vat.value = (Math.round((Number(amount.value) * 15 / 115) * 100) / 100).toFixed(2); };
+  auto.onchange = calc; amount.oninput = calc;
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const body = C.formData(form);
+    const file = C.$('[data-file]', form).files[0];
+    const r = await C.act(C.$('button[type=submit]', form), async () => { if (file) body.attachment = await shrink(file, 1600); return onSave(body); }, 'تم حفظ السند');
+    if (r) C.refresh();
+  };
+}
+
+async function treasury() {
+  const picked = sessionStorage.getItem('tr-month');
+  const tab = sessionStorage.getItem('tr-tab') || 'vouchers';
+  const d = await C.api(`/api/vouchers${picked ? `?month=${picked}` : ''}`);
+  const mine = (v) => v.created_by === me().id;
+  const list = d.vouchers;
+  const pg = C.render(`
+    <div class="topline"><h1>السندات والمصروفات</h1><div class="tools">
+      <div class="seg" role="tablist">${[['vouchers', 'سندات الصرف'], ['expenses', 'المصروفات']].map(([k, l]) => `<button type="button" data-tab="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <input type="month" id="tr-month" value="${d.month}" aria-label="الشهر"></div></div>
+    <div class="kpis">
+      <div class="kpi"><b>${C.money(d.totals.expenses)}</b><span>المصروفات المعتمدة</span></div>
+      <div class="kpi"><b>${C.money(d.totals.merchants)}</b><span>دفعات التجار</span></div>
+      <div class="kpi"><b>${C.money(d.totals.vat)}</b><span>ضريبة المشتريات</span></div>
+      <div class="kpi ${d.pending ? 'warn' : ''}"><b>${C.int(d.pending)}</b><span>${d.canDecide ? 'بانتظار اعتمادك' : 'بانتظار الاعتماد'}</span></div></div>
+    <p class="muted small">الفترة من ${C.esc(d.period.from)} إلى ${C.esc(d.period.to)} · السند المعتمد فقط ينحسب، والسندات ما تنحذف: الإلغاء يحفظ الرقم والسبب.</p>
+    ${tab === 'vouchers' ? `
+    <div class="grid2">
+      <section class="panel"><header><h2>سند صرف جديد</h2></header>${voucherForm(d)}</section>
+      <section class="panel"><header><h2>سندات الشهر</h2><a class="btn sm ghost" href="/api/export/vouchers?from=${d.period.from}&to=${d.period.to}">تصدير Excel</a></header>
+        ${list.length ? `<div class="list">${list.map((v) => `<div class="item"><div class="top"><b>${C.esc(v.number)} · ${C.esc(v.payee)}</b>${P(VST, v.status)}</div>
+          <div class="small"><b>${C.money(v.amount)} ر.س</b> · ${C.esc(v.category_name)} · ${C.esc(v.method_name)} · ${C.fmtDate(v.date)}</div>
+          ${v.description ? `<div class="small wrap">${C.esc(v.description)}</div>` : ''}
+          <div class="muted small">أعدّه ${C.esc(v.created_name || '—')}${v.decided_name && v.status !== 'void' ? ` · ${v.status === 'approved' ? 'اعتمده' : 'رفضه'} ${C.esc(v.decided_name)}` : ''}${v.response ? ` · ${C.esc(v.response)}` : ''}${v.status === 'void' ? ` · ألغاه ${C.esc(v.voided_name || '')}: ${C.esc(v.void_reason)}` : ''}</div>
+          <div class="acts"><a class="link" href="/voucher/${v.id}" target="_blank" rel="noopener">طباعة</a>${v.attachment ? `<a class="link" href="/voucher-file/${v.id}" target="_blank" rel="noopener">الفاتورة</a>` : ''}
+            ${v.status === 'pending' && d.canDecide ? `<button class="btn sm" data-ok="${v.id}">اعتماد</button><button class="link" data-no="${v.id}">رفض</button>` : ''}
+            ${v.status === 'pending' && (d.canDecide || mine(v)) ? `<button class="link" data-edit="${v.id}">تعديل</button>` : ''}
+            ${v.status !== 'void' && (d.canDecide || (mine(v) && v.status !== 'approved')) ? `<button class="link" data-void="${v.id}">إلغاء السند</button>` : ''}</div>
+        </div>`).join('')}</div>` : '<p class="empty">ما فيه سندات هذا الشهر</p>'}
+      </section>
+    </div>` : `
+    <section class="panel"><header><h2>المصروفات حسب البند</h2><div class="acts"><a class="btn sm ghost" href="/treasury/expenses?month=${d.month}" target="_blank" rel="noopener">طباعة أو PDF</a><a class="btn sm ghost" href="/api/export/vouchers?from=${d.period.from}&to=${d.period.to}">تصدير Excel</a></div></header>
+      ${C.table(['البند', 'عدد السندات', 'المبلغ', 'منه الضريبة'], d.byCategory.map((c) => `<tr><td>${C.esc(c.name)}${c.expense ? '' : ' <span class="muted small">(دفعة، ليست مصروف)</span>'}</td><td>${c.count}</td><td><b>${C.money(c.amount)}</b></td><td>${C.money(c.vat)}</td></tr>`),
+        { empty: 'ما فيه سندات معتمدة هذا الشهر', foot: d.byCategory.length ? ['الإجمالي', '', C.money(d.totals.paid), C.money(d.totals.vat)] : null })}
+    </section>`}`);
+  const byId = (id) => list.find((v) => v.id === Number(id));
+  C.$('#tr-month', pg).onchange = (e) => { sessionStorage.setItem('tr-month', e.target.value || C.today().slice(0, 7)); C.refresh(); };
+  C.$$('[data-tab]', pg).forEach((b) => { b.onclick = () => { sessionStorage.setItem('tr-tab', b.dataset.tab); C.refresh(); }; });
+  const f = C.$('#vcF', pg);
+  if (f) wireVoucherForm(f, (body) => C.api('/api/vouchers', { method: 'POST', body }));
+  C.$$('[data-ok]', pg).forEach((b) => { b.onclick = async () => { const v = byId(b.dataset.ok); if (confirm(`اعتماد السند ${v.number} بمبلغ ${C.money(v.amount)} ر.س؟`) && await C.act(b, () => C.api(`/api/vouchers/${v.id}/decide`, { method: 'POST', body: { status: 'approved' } }), 'اعتُمد السند')) C.refresh(); }; });
+  C.$$('[data-no]', pg).forEach((b) => { b.onclick = async () => { const why = askReason('سبب الرفض'); if (why && await C.act(b, () => C.api(`/api/vouchers/${b.dataset.no}/decide`, { method: 'POST', body: { status: 'rejected', response: why } }), 'رُفض السند')) C.refresh(); }; });
+  C.$$('[data-void]', pg).forEach((b) => { b.onclick = async () => { const why = askReason('سبب إلغاء السند (يبقى رقمه محفوظاً)'); if (why && await C.act(b, () => C.api(`/api/vouchers/${b.dataset.void}/void`, { method: 'POST', body: { reason: why } }), 'أُلغي السند')) C.refresh(); }; });
+  C.$$('[data-edit]', pg).forEach((b) => { b.onclick = () => {
+    const v = byId(b.dataset.edit);
+    C.modal(`تعديل ${v.number}`, voucherForm(d, v), (dl) => wireVoucherForm(C.$('#vcE', dl), (body) => C.api(`/api/vouchers/${v.id}`, { method: 'PUT', body }).then((r) => { dl.close(); return r; })));
+  }; });
 }
 
 // ------------------------------------------------------------------ review cases
