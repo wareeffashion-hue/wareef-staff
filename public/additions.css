@@ -97,3 +97,9 @@ details summary { cursor: pointer; color: var(--muted); }
 .ad-amt { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
 .ad-amt input { width: 96px; padding: 6px 8px; border-radius: 10px; }
 .ad-lines { display: grid; gap: 2px; margin: 6px 0; padding: 6px 10px; border-radius: 10px; background: var(--sunk); }
+.cu-bar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--sunk); margin: 8px 0 4px; }
+.cu-bar i { display: block; height: 100%; }
+.cu-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .78rem; color: var(--muted); }
+.cu-legend span { display: inline-flex; align-items: center; gap: 5px; } .cu-legend b { color: var(--ink); font-weight: 500; }
+.cu-legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.cu-nums { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .85rem; } .cu-nums span { color: var(--muted); } .cu-nums b { color: var(--ink); }
