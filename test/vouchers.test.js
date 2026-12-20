@@ -162,7 +162,7 @@ test('printing: the voucher on A5 with the amount in words, the month\'s expense
   const exp = await admin('GET', `/treasury/expenses?month=${(await admin('GET', '/api/vouchers')).body.month}`);
   assert.equal(exp.status, 200);
   assert.match(exp.body, /كهرباء وماء/);
-  assert.match(exp.body, /دفعة، ليست مصروف/);
+  assert.match(exp.body, /ليست مصروف/);
   const csv = await acc('GET', `/api/export/vouchers?from=${localDate()}&to=${localDate()}`);
   assert.equal(csv.status, 200);
   assert.match(csv.type, /text\/csv/);

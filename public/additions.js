@@ -614,6 +614,79 @@ function wireVoucherForm(form, onSave) {
   };
 }
 
+const CST = { pending: ['بانتظار اعتماد السند', 'warn'], open: ['مفتوحة', 'info'], overdue: ['معلّقة', 'bad'], settled: ['مسوّاة', 'good'], void: ['ملغية', ''] };
+
+async function custodyTab(pg, d) {
+  const st = sessionStorage.getItem('cu-status') || 'active';
+  const cu = await C.api(`/api/custody?status=${st}`);
+  const box = C.$('#tr-custody', pg);
+  box.innerHTML = `
+    <div class="kpis">
+      <div class="kpi"><b>${C.money(cu.outstanding)}</b><span>مبالغ عند الموظفين</span></div>
+      <div class="kpi"><b>${C.int(cu.counts.open)}</b><span>عهد مفتوحة</span></div>
+      <div class="kpi ${cu.counts.overdue ? 'bad' : ''}"><b>${C.int(cu.counts.overdue)}</b><span>معلّقة تجاوزت موعدها</span></div>
+      <div class="kpi ${cu.counts.pending ? 'warn' : ''}"><b>${C.int(cu.counts.pending)}</b><span>بانتظار اعتماد السند</span></div></div>
+    <div class="grid2">
+      <section class="panel"><header><h2>صرف عهدة نقدية</h2></header>
+        <form class="form" id="cuF">
+          <div class="row"><label class="f">الموظف المستلم<select name="user_id" required>${C.opt('', 'اختر الموظف')}${cu.people.filter((p) => p.id !== me().id || me().role === 'admin').map((p) => C.opt(p.id, p.name)).join('')}</select></label>
+            <label class="f">المبلغ (ر.س)<input type="number" name="amount" min="0.01" step="0.01" required></label></div>
+          <label class="f">الغرض<input name="purpose" maxlength="300" required placeholder="مثال: مشتريات تغليف وضيافة للمحل"></label>
+          <div class="row"><label class="f">التاريخ<input type="date" name="date" value="${C.today()}" required></label>
+            <label class="f">تُسوّى قبل<input type="date" name="due_date" value="${C.addDays(C.today(), cu.defaultDays)}"></label></div>
+          <div class="row"><label class="f">طريقة الصرف<select name="method">${Object.entries(cu.methods).map(([k, l]) => C.opt(k, l, 'cash')).join('')}</select></label>
+            <label class="f">المرجع<input name="method_ref" maxlength="60"></label></div>
+          <p class="muted small">تنصرف بسند صرف يمشي على الاعتماد مثل أي سند، وبعد ${cu.defaultDays} أيام بدون تسوية تصير معلّقة ويوصل تنبيه يومي.</p>
+          <button class="btn" type="submit">${d.canDecide ? 'صرف العهدة' : 'صرف وإرسال للاعتماد'}</button></form></section>
+      <section class="panel"><header><h2>العهد</h2><div class="acts">
+          <div class="seg" role="tablist">${[['active', 'الحالية'], ['closed', 'المقفلة'], ['all', 'الكل']].map(([k, l]) => `<button type="button" data-cst="${k}" class="${k === st ? 'on' : ''}">${l}</button>`).join('')}</div>
+          <a class="btn sm ghost" href="/api/export/custody">تصدير Excel</a></div></header>
+        ${cu.custody.length ? `<div class="list">${cu.custody.map((c) => `<div class="item"><div class="top"><b>${C.esc(c.number)} · ${C.esc(c.holder)}</b>${P(CST, c.status)}</div>
+          <div class="small">${C.money(c.amount)} ر.س · مصروف ${C.money(c.spent)} · مرجع ${C.money(c.returned)} · <b>المتبقي ${C.money(c.remaining)}</b></div>
+          <div class="small wrap">${C.esc(c.purpose)}</div>
+          <div class="muted small">${C.fmtDate(c.date)} · تُسوّى قبل ${C.fmtDate(c.due_date)} · سند ${C.esc(c.voucher_number)}</div>
+          ${c.lines.length ? `<div class="ad-lines">${c.lines.map((l) => `<div class="small ${l.voided ? 'muted' : ''}">${l.voided ? '<s>' : ''}${C.fmtDate(l.date)} · ${l.kind === 'expense' ? C.esc(l.category_name) : 'مبلغ مرجع'}${l.vendor ? ` · ${C.esc(l.vendor)}` : ''} · ${C.money(l.amount)}${l.voided ? '</s> ملغية' : ''}
+            ${l.attachment ? `<a class="link" href="/custody-file/${l.id}" target="_blank" rel="noopener">الفاتورة</a>` : ''}${!l.voided && (d.canDecide || l.created_by === me().id) ? ` <button class="link" data-lvoid="${l.id}">إلغاء</button>` : ''}</div>`).join('')}</div>` : ''}
+          <div class="acts"><a class="link" href="/custody/${c.id}" target="_blank" rel="noopener">طباعة الكشف</a>
+            ${['open', 'overdue'].includes(c.status) ? `<button class="btn sm" data-line="${c.id}">تسجيل فاتورة أو إرجاع</button>` : ''}
+            ${['pending', 'open', 'overdue'].includes(c.status) && !c.spent && !c.returned ? `<button class="link" data-cvoid="${c.id}">إلغاء العهدة</button>` : ''}</div>
+        </div>`).join('')}</div>` : '<p class="empty">ما فيه عهد هنا</p>'}
+      </section>
+    </div>`;
+  const byId = (id) => cu.custody.find((c) => c.id === Number(id));
+  C.$$('[data-cst]', box).forEach((b) => { b.onclick = () => { sessionStorage.setItem('cu-status', b.dataset.cst); C.refresh(); }; });
+  C.$('#cuF', box).onsubmit = async (e) => { e.preventDefault(); if (await C.act(C.$('button[type=submit]', e.target), () => C.api('/api/custody', { method: 'POST', body: C.formData(e.target) }), 'انصرفت العهدة')) C.refresh(); };
+  C.$$('[data-cvoid]', box).forEach((b) => { b.onclick = async () => { const why = askReason('سبب إلغاء العهدة (يُلغى سندها ويبقى رقمه)'); if (why && await C.act(b, () => C.api(`/api/custody/${b.dataset.cvoid}/void`, { method: 'POST', body: { reason: why } }), 'أُلغيت العهدة')) C.refresh(); }; });
+  C.$$('[data-lvoid]', box).forEach((b) => { b.onclick = async () => { const why = askReason('سبب إلغاء الحركة'); if (why && await C.act(b, () => C.api(`/api/custody-lines/${b.dataset.lvoid}/void`, { method: 'POST', body: { reason: why } }), 'أُلغيت الحركة')) C.refresh(); }; });
+  C.$$('[data-line]', box).forEach((b) => { b.onclick = () => {
+    const c = byId(b.dataset.line);
+    C.modal(`${c.number} · المتبقي ${C.money(c.remaining)} ر.س`, `<form class="form" id="clF">
+        <div class="seg" role="radiogroup"><button type="button" class="on" data-k="expense">فاتورة مصروف</button><button type="button" data-k="return">إرجاع مبلغ نقداً</button></div>
+        <input type="hidden" name="kind" value="expense">
+        <div class="row"><label class="f">التاريخ<input type="date" name="date" value="${C.today()}" required></label>
+          <label class="f">المبلغ (ر.س)<input type="number" name="amount" min="0.01" max="${c.remaining}" step="0.01" required></label></div>
+        <div data-exp><div class="row"><label class="f">البند<select name="category">${C.opt('', 'اختر البند')}${Object.entries(cu.categories).map(([k, l]) => C.opt(k, l)).join('')}</select></label>
+          <label class="f">منه الضريبة<input type="number" name="vat" min="0" step="0.01" placeholder="0"></label></div>
+          <label class="f">الجهة (المحل أو المورد)<input name="vendor" maxlength="120"></label>
+          <label class="f">صورة الفاتورة<input type="file" accept="image/*" data-file></label></div>
+        <label class="f">البيان<input name="description" maxlength="400"></label>
+        <button class="btn" type="submit">حفظ</button></form>`, (dl) => {
+      const form = C.$('#clF', dl);
+      C.$$('[data-k]', form).forEach((t) => { t.onclick = () => {
+        C.$$('[data-k]', form).forEach((x) => x.classList.toggle('on', x === t));
+        form.kind.value = t.dataset.k; C.$('[data-exp]', form).hidden = t.dataset.k !== 'expense';
+      }; });
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        const body = C.formData(form);
+        const file = C.$('[data-file]', form).files[0];
+        const r = await C.act(C.$('button[type=submit]', form), async () => { if (file && body.kind === 'expense') body.attachment = await shrink(file, 1600); return C.api(`/api/custody/${c.id}/lines`, { method: 'POST', body }); }, 'تم التسجيل');
+        if (r) { dl.close(); C.refresh(); }
+      };
+    });
+  }; });
+}
+
 async function treasury() {
   const picked = sessionStorage.getItem('tr-month');
   const tab = sessionStorage.getItem('tr-tab') || 'vouchers';
@@ -622,15 +695,16 @@ async function treasury() {
   const list = d.vouchers;
   const pg = C.render(`
     <div class="topline"><h1>السندات والمصروفات</h1><div class="tools">
-      <div class="seg" role="tablist">${[['vouchers', 'سندات الصرف'], ['expenses', 'المصروفات']].map(([k, l]) => `<button type="button" data-tab="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="seg" role="tablist">${[['vouchers', 'سندات الصرف'], ['custody', 'العهد'], ['expenses', 'المصروفات']].map(([k, l]) => `<button type="button" data-tab="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div>
       <input type="month" id="tr-month" value="${d.month}" aria-label="الشهر"></div></div>
     <div class="kpis">
       <div class="kpi"><b>${C.money(d.totals.expenses)}</b><span>المصروفات المعتمدة</span></div>
       <div class="kpi"><b>${C.money(d.totals.merchants)}</b><span>دفعات التجار</span></div>
+      <div class="kpi"><b>${C.money(d.totals.custody)}</b><span>عهد انصرفت</span></div>
       <div class="kpi"><b>${C.money(d.totals.vat)}</b><span>ضريبة المشتريات</span></div>
       <div class="kpi ${d.pending ? 'warn' : ''}"><b>${C.int(d.pending)}</b><span>${d.canDecide ? 'بانتظار اعتمادك' : 'بانتظار الاعتماد'}</span></div></div>
     <p class="muted small">الفترة من ${C.esc(d.period.from)} إلى ${C.esc(d.period.to)} · السند المعتمد فقط ينحسب، والسندات ما تنحذف: الإلغاء يحفظ الرقم والسبب.</p>
-    ${tab === 'vouchers' ? `
+    ${tab === 'custody' ? '<div id="tr-custody"><p class="muted">جاري التحميل…</p></div>' : tab === 'vouchers' ? `
     <div class="grid2">
       <section class="panel"><header><h2>سند صرف جديد</h2></header>${voucherForm(d)}</section>
       <section class="panel"><header><h2>سندات الشهر</h2><a class="btn sm ghost" href="/api/export/vouchers?from=${d.period.from}&to=${d.period.to}">تصدير Excel</a></header>
@@ -640,16 +714,17 @@ async function treasury() {
           <div class="muted small">أعدّه ${C.esc(v.created_name || '—')}${v.decided_name && v.status !== 'void' ? ` · ${v.status === 'approved' ? 'اعتمده' : 'رفضه'} ${C.esc(v.decided_name)}` : ''}${v.response ? ` · ${C.esc(v.response)}` : ''}${v.status === 'void' ? ` · ألغاه ${C.esc(v.voided_name || '')}: ${C.esc(v.void_reason)}` : ''}</div>
           <div class="acts"><a class="link" href="/voucher/${v.id}" target="_blank" rel="noopener">طباعة</a>${v.attachment ? `<a class="link" href="/voucher-file/${v.id}" target="_blank" rel="noopener">الفاتورة</a>` : ''}
             ${v.status === 'pending' && d.canDecide ? `<button class="btn sm" data-ok="${v.id}">اعتماد</button><button class="link" data-no="${v.id}">رفض</button>` : ''}
-            ${v.status === 'pending' && (d.canDecide || mine(v)) ? `<button class="link" data-edit="${v.id}">تعديل</button>` : ''}
+            ${v.status === 'pending' && v.category !== 'custody' && (d.canDecide || mine(v)) ? `<button class="link" data-edit="${v.id}">تعديل</button>` : ''}
             ${v.status !== 'void' && (d.canDecide || (mine(v) && v.status !== 'approved')) ? `<button class="link" data-void="${v.id}">إلغاء السند</button>` : ''}</div>
         </div>`).join('')}</div>` : '<p class="empty">ما فيه سندات هذا الشهر</p>'}
       </section>
     </div>` : `
     <section class="panel"><header><h2>المصروفات حسب البند</h2><div class="acts"><a class="btn sm ghost" href="/treasury/expenses?month=${d.month}" target="_blank" rel="noopener">طباعة أو PDF</a><a class="btn sm ghost" href="/api/export/vouchers?from=${d.period.from}&to=${d.period.to}">تصدير Excel</a></div></header>
-      ${C.table(['البند', 'عدد السندات', 'المبلغ', 'منه الضريبة'], d.byCategory.map((c) => `<tr><td>${C.esc(c.name)}${c.expense ? '' : ' <span class="muted small">(دفعة، ليست مصروف)</span>'}</td><td>${c.count}</td><td><b>${C.money(c.amount)}</b></td><td>${C.money(c.vat)}</td></tr>`),
-        { empty: 'ما فيه سندات معتمدة هذا الشهر', foot: d.byCategory.length ? ['الإجمالي', '', C.money(d.totals.paid), C.money(d.totals.vat)] : null })}
+      ${C.table(['البند', 'سندات وفواتير', 'المبلغ', 'منه من العهد', 'منه الضريبة'], d.byCategory.map((c) => `<tr><td>${C.esc(c.name)}${c.expense ? '' : ' <span class="muted small">(ليست مصروف)</span>'}</td><td>${c.count}</td><td><b>${C.money(c.amount)}</b></td><td>${c.fromCustody ? C.money(c.fromCustody) : '—'}</td><td>${C.money(c.vat)}</td></tr>`),
+        { empty: 'ما فيه سندات معتمدة هذا الشهر', foot: d.byCategory.length ? ['المصروفات', '', C.money(d.totals.expenses), '', C.money(d.totals.vat)] : null })}
     </section>`}`);
   const byId = (id) => list.find((v) => v.id === Number(id));
+  if (tab === 'custody') await custodyTab(pg, d);
   C.$('#tr-month', pg).onchange = (e) => { sessionStorage.setItem('tr-month', e.target.value || C.today().slice(0, 7)); C.refresh(); };
   C.$$('[data-tab]', pg).forEach((b) => { b.onclick = () => { sessionStorage.setItem('tr-tab', b.dataset.tab); C.refresh(); }; });
   const f = C.$('#vcF', pg);

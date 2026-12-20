@@ -96,3 +96,4 @@ details summary { cursor: pointer; color: var(--muted); }
 /* the approver's amount field next to "approve" on a recorded deduction */
 .ad-amt { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
 .ad-amt input { width: 96px; padding: 6px 8px; border-radius: 10px; }
+.ad-lines { display: grid; gap: 2px; margin: 6px 0; padding: 6px 10px; border-radius: 10px; background: var(--sunk); }

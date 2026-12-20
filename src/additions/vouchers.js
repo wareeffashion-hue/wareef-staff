@@ -23,10 +23,12 @@ import { escHtml as esc, isFinance, needDate, num, requireFinance, text } from '
 export const CATEGORIES = {
   rent: 'إيجار', utilities: 'كهرباء وماء', telecom: 'اتصالات وإنترنت', shipping: 'شحن وتوصيل',
   marketing: 'تسويق وإعلانات', maintenance: 'صيانة وإصلاح', hospitality: 'ضيافة ونظافة', supplies: 'أدوات ومستلزمات',
-  government: 'رسوم حكومية', transport: 'نقل ومواصلات', merchant: 'دفعة لتاجر أو مورد', other: 'أخرى',
+  government: 'رسوم حكومية', transport: 'نقل ومواصلات', merchant: 'دفعة لتاجر أو مورد', custody: 'عهدة نقدية', other: 'أخرى',
 };
 /** Categories that are not expenses (money that settles something owed). */
-const NOT_EXPENSE = new Set(['merchant']);
+export const NOT_EXPENSE = new Set(['merchant', 'custody']);
+/** Categories a custody's expense can take (no payments, no custody inside custody). */
+export const EXPENSE_CATEGORIES = Object.fromEntries(Object.entries(CATEGORIES).filter(([k]) => !NOT_EXPENSE.has(k)));
 export const METHODS = { cash: 'نقداً', transfer: 'تحويل بنكي', cheque: 'شيك', card: 'بطاقة' };
 export const STATUS = { pending: 'بانتظار الاعتماد', approved: 'معتمد', rejected: 'مرفوض', void: 'ملغي' };
 
@@ -96,21 +98,22 @@ const row = (db, id) => {
 const view = (v) => ({ ...v, category_name: CATEGORIES[v.category] || v.category, method_name: METHODS[v.method] || v.method,
   status_name: STATUS[v.status], words: amountWords(v.amount), net: round2(v.amount - v.vat), attachment: !!v.attachment });
 
-function saveFile(id, dataUrl) {
+export function saveFile(id, dataUrl, dir = fileDir()) {
   const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''));
   if (!m) throw new HttpError(400, 'صيغة صورة الفاتورة غير مدعومة');
   const buf = Buffer.from(m[2], 'base64');
   if (buf.length > 3_000_000) throw new HttpError(400, 'صورة الفاتورة كبيرة جداً');
-  mkdirSync(fileDir(), { recursive: true });
+  mkdirSync(dir, { recursive: true });
   const file = `${id}.${m[1] === 'jpeg' ? 'jpg' : m[1]}`;
-  writeFileSync(join(fileDir(), file), buf);
+  writeFileSync(join(dir, file), buf);
   return file;
 }
 
 /** The voucher's fields from a request body, checked. */
-function fields(b) {
+function fields(b, { internal = false } = {}) {
   const category = CATEGORIES[b.category] ? b.category : null;
   if (!category) throw new HttpError(400, 'اختر بند الصرف');
+  if (category === 'custody' && !internal) throw new HttpError(400, 'العهدة النقدية تنصرف من تبويب «العهد»');
   const method = METHODS[b.method] ? b.method : null;
   if (!method) throw new HttpError(400, 'اختر طريقة الدفع');
   const payee = text(b.payee, 120);
@@ -129,7 +132,12 @@ function fields(b) {
 const canEdit = (user, v) => v.status === 'pending' && (user.role === 'admin' || v.created_by === user.id);
 const ref = (v) => `${v.number} · ${v.payee}`;
 
-/** Vouchers of a period with totals, the categories for the form and the expenses by category. */
+/** Expense lines of approved custodies dated in a period (they are expenses too, paid from the custody). */
+export const custodyExpenses = (db, from, to) => db.prepare(`SELECT l.*, c.number AS custody_number, u.name AS holder FROM custody_lines l
+  JOIN cash_custody c ON c.id = l.custody_id JOIN vouchers v ON v.id = c.voucher_id JOIN users u ON u.id = c.user_id
+  WHERE l.kind = 'expense' AND l.voided = 0 AND v.status = 'approved' AND l.date BETWEEN ? AND ? ORDER BY l.date, l.id`).all(from, to);
+
+/** Vouchers of a period with totals, the categories for the form and the expenses by category (vouchers and custody receipts). */
 export function listVouchers(db, user, { month, status = '' } = {}) {
   requireFinance(user);
   const m = /^\d{4}-(0[1-9]|1[0-2])$/.test(month || '') ? month : payMonthOf(db, localDate());
@@ -138,19 +146,26 @@ export function listVouchers(db, user, { month, status = '' } = {}) {
     LEFT JOIN users c ON c.id = v.created_by LEFT JOIN users d ON d.id = v.decided_by LEFT JOIN users x ON x.id = v.voided_by
     WHERE v.date BETWEEN ? AND ? ORDER BY v.date DESC, v.id DESC`).all(from, to).map(view);
   const approved = all.filter((v) => v.status === 'approved');
+  const lines = custodyExpenses(db, from, to);
+  const sum = (rows, k = 'amount') => round2(rows.reduce((t, v) => t + v[k], 0));
   const byCategory = Object.keys(CATEGORIES).map((k) => {
     const rows = approved.filter((v) => v.category === k);
-    return { key: k, name: CATEGORIES[k], expense: !NOT_EXPENSE.has(k), count: rows.length,
-      amount: round2(rows.reduce((t, v) => t + v.amount, 0)), vat: round2(rows.reduce((t, v) => t + v.vat, 0)) };
+    const fromCustody = lines.filter((l) => l.category === k);
+    return { key: k, name: CATEGORIES[k], expense: !NOT_EXPENSE.has(k), count: rows.length + fromCustody.length,
+      amount: round2(sum(rows) + sum(fromCustody)), vat: round2(sum(rows, 'vat') + sum(fromCustody, 'vat')), fromCustody: sum(fromCustody) };
   }).filter((c) => c.count);
-  const sum = (rows, k = 'amount') => round2(rows.reduce((t, v) => t + v[k], 0));
   const expenses = approved.filter((v) => !NOT_EXPENSE.has(v.category));
   return {
     month: m, period: { from, to },
     vouchers: status ? all.filter((v) => v.status === status) : all,
-    totals: { paid: sum(approved), expenses: sum(expenses), vat: sum(approved, 'vat'), merchants: sum(approved.filter((v) => NOT_EXPENSE.has(v.category))) },
+    custodyLines: lines,
+    totals: {
+      paid: sum(approved), expenses: round2(sum(expenses) + sum(lines)), vat: round2(sum(approved, 'vat') + sum(lines, 'vat')),
+      merchants: sum(approved.filter((v) => v.category === 'merchant')), custody: sum(approved.filter((v) => v.category === 'custody')),
+    },
     pending: db.prepare("SELECT COUNT(*) n FROM vouchers WHERE status = 'pending'").get().n,
-    byCategory, categories: CATEGORIES, methods: METHODS, statuses: STATUS, canDecide: user.role === 'admin',
+    byCategory, categories: Object.fromEntries(Object.entries(CATEGORIES).filter(([k]) => k !== 'custody')), expenseCategories: EXPENSE_CATEGORIES,
+    methods: METHODS, statuses: STATUS, canDecide: user.role === 'admin',
   };
 }
 
@@ -166,18 +181,20 @@ const nextNumber = (db, date) => {
   return { year, seq, number: `ص-${year}-${String(seq).padStart(4, '0')}` };
 };
 
-export function createVoucher(db, user, b) {
+export function createVoucher(db, user, b, { internal = false, after = null } = {}) {
   requireFinance(user);
-  const f = fields(b);
+  const f = fields(b, { internal });
   assertOpen(db, f.date);
   const owner = user.role === 'admin';
   const id = tx(db, () => {
     const n = nextNumber(db, f.date);
     const now = Date.now();
-    return Number(db.prepare(`INSERT INTO vouchers (year, seq, number, date, payee, payee_vat, category, method, method_ref, amount, vat, description,
+    const vid = Number(db.prepare(`INSERT INTO vouchers (year, seq, number, date, payee, payee_vat, category, method, method_ref, amount, vat, description,
         status, created_by, created_at, decided_by, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(n.year, n.seq, n.number, f.date, f.payee, f.payee_vat, f.category, f.method, f.method_ref, f.amount, f.vat, f.description,
         owner ? 'approved' : 'pending', user.id, now, owner ? user.id : null, owner ? now : null).lastInsertRowid);
+    after?.(vid);
+    return vid;
   });
   if (b.attachment) db.prepare('UPDATE vouchers SET attachment = ? WHERE id = ?').run(saveFile(id, b.attachment), id);
   const v = row(db, id);
@@ -195,6 +212,7 @@ export function updateVoucher(db, user, id, b) {
   requireFinance(user);
   const v = row(db, id);
   if (!canEdit(user, v)) throw new HttpError(400, 'يتعدّل السند فقط وهو بانتظار الاعتماد، ومن اللي أعدّه');
+  if (v.category === 'custody') throw new HttpError(400, 'سند العهدة ما يتعدّل: ألغِ العهدة واصرف وحدة جديدة');
   const f = fields({ ...v, ...b });
   assertOpen(db, v.date);
   assertOpen(db, f.date);
@@ -221,6 +239,12 @@ export function decideVoucher(db, user, id, b) {
   db.prepare('UPDATE vouchers SET status = ?, response = ?, decided_by = ?, decided_at = ? WHERE id = ?').run(status, response, user.id, Date.now(), v.id);
   audit(db, user.id, `voucher.${status}`, null, { number: v.number });
   logChange(db, { actor: user, area: 'treasury', action: status === 'approved' ? 'اعتماد سند صرف' : 'رفض سند صرف', ref: ref(v), before: STATUS.pending, after: STATUS[status], reason: response });
+  const custody = v.category === 'custody' ? db.prepare('SELECT * FROM cash_custody WHERE voucher_id = ?').get(v.id) : null;
+  if (custody && status === 'approved') {
+    toUser(db, custody.user_id, 'custody', msg.card({ icon: '💼', title: 'استلمت عهدة نقدية',
+      fields: [['رقم العهدة', custody.number], ['المبلغ', `${custody.amount} ر.س`], ['سوّها قبل', custody.due_date]],
+      quote: custody.purpose, steps: ['احتفظ بكل فاتورة وسلّمها للمحاسب', 'الباقي يرجع للمحاسب نقداً'], link: link(db) }), `custody:given:${custody.id}`);
+  }
   if (v.created_by && v.created_by !== user.id) {
     toUser(db, v.created_by, 'voucher_status', msg.card({ icon: status === 'approved' ? '✅' : '↩️', title: status === 'approved' ? 'اعتُمد سند الصرف' : 'رُفض سند الصرف',
       fields: [['رقم السند', v.number], ['المستفيد', v.payee], ['المبلغ', `${v.amount} ر.س`]], quote: response || undefined, link: link(db, '#/treasury') }), `voucher:${status}:${v.id}`);
@@ -234,6 +258,9 @@ export function voidVoucher(db, user, id, b) {
   const v = row(db, id);
   if (v.status === 'void') throw new HttpError(400, 'السند ملغي من قبل');
   if (user.role !== 'admin' && (v.created_by !== user.id || v.status === 'approved')) throw new HttpError(403, 'إلغاء السند المعتمد عند المدير');
+  if (v.category === 'custody' && db.prepare('SELECT 1 FROM custody_lines l JOIN cash_custody c ON c.id = l.custody_id WHERE c.voucher_id = ? AND l.voided = 0').get(v.id)) {
+    throw new HttpError(400, 'على العهدة مصروفات أو مبالغ مرجعة، ألغِها أول');
+  }
   const reason = text(b.reason, 300);
   if (!reason) throw new HttpError(400, 'اكتب سبب الإلغاء');
   assertOpen(db, v.date);
@@ -267,6 +294,9 @@ export function voucherCsv(db, user, { from, to }) {
         head: ['رقم السند', 'التاريخ', 'المستفيد', 'الرقم الضريبي', 'البند', 'طريقة الدفع', 'المرجع', 'المبلغ', 'منه الضريبة', 'البيان', 'الحالة', 'أعدّه', 'اعتمده', 'سبب الرفض أو الإلغاء'],
         rows: rows.map((v) => [v.number, v.date, v.payee, v.payee_vat, CATEGORIES[v.category] || v.category, METHODS[v.method], v.method_ref, v.amount, v.vat, v.description,
           STATUS[v.status], v.created_name || '', v.decided_name || '', v.void_reason || v.response || '']) },
+      { title: 'مصروفات من العهد',
+        head: ['التاريخ', 'رقم العهدة', 'الموظف', 'البند', 'الجهة', 'المبلغ', 'منه الضريبة', 'البيان'],
+        rows: custodyExpenses(db, f, t).map((l) => [l.date, l.custody_number, l.holder, CATEGORIES[l.category] || '', l.vendor, l.amount, l.vat, l.description]) },
       { title: 'المعتمد حسب البند',
         head: ['البند', 'عدد السندات', 'المبلغ', 'منه الضريبة'],
         rows: Object.keys(CATEGORIES).map((k) => [CATEGORIES[k], approved.filter((v) => v.category === k)]).filter(([, r]) => r.length)
@@ -350,12 +380,16 @@ export function renderExpenses(d) {
 <section class="list">
   <header style="grid-template-columns:auto 1fr auto"><img class="logo" src="${logo()}" alt="وريف">
     <div class="title"><h1>المصروفات وسندات الصرف</h1><span>${esc(ORG)} · من ${esc(d.period.from)} إلى ${esc(d.period.to)}</span></div>
-    <dl class="meta"><dt>المصروفات</dt><dd>${money(d.totals.expenses)}</dd><dt>دفعات التجار</dt><dd>${money(d.totals.merchants)}</dd><dt>الضريبة</dt><dd>${money(d.totals.vat)}</dd></dl></header>
+    <dl class="meta"><dt>المصروفات</dt><dd>${money(d.totals.expenses)}</dd><dt>دفعات التجار</dt><dd>${money(d.totals.merchants)}</dd><dt>عهد مصروفة</dt><dd>${money(d.totals.custody)}</dd><dt>الضريبة</dt><dd>${money(d.totals.vat)}</dd></dl></header>
   <h3>حسب البند (المعتمد فقط)</h3>
-  <table><thead><tr><th>البند</th><th>عدد السندات</th><th>المبلغ</th><th>منه الضريبة</th></tr></thead><tbody>
-    ${cats.length ? cats.map((c) => `<tr><td>${esc(c.name)}${c.expense ? '' : ' <small>(دفعة، ليست مصروف)</small>'}</td><td>${c.count}</td><td>${money(c.amount)}</td><td>${money(c.vat)}</td></tr>`).join('') : '<tr><td colspan="4">لا توجد سندات معتمدة</td></tr>'}
-    <tr class="tot"><td>الإجمالي المصروف من الصندوق</td><td></td><td>${money(d.totals.paid)}</td><td>${money(d.totals.vat)}</td></tr>
+  <table><thead><tr><th>البند</th><th>عدد السندات والفواتير</th><th>المبلغ</th><th>منه من العهد</th><th>منه الضريبة</th></tr></thead><tbody>
+    ${cats.length ? cats.map((c) => `<tr><td>${esc(c.name)}${c.expense ? '' : ' <small>(ليست مصروف)</small>'}</td><td>${c.count}</td><td>${money(c.amount)}</td><td>${c.fromCustody ? money(c.fromCustody) : '—'}</td><td>${money(c.vat)}</td></tr>`).join('') : '<tr><td colspan="5">لا توجد سندات معتمدة</td></tr>'}
+    <tr class="tot"><td>المصروف من الصندوق بالسندات</td><td></td><td>${money(d.totals.paid)}</td><td></td><td></td></tr>
   </tbody></table>
+  ${d.custodyLines.length ? `<h3>مصروفات من العهد</h3>
+  <table><thead><tr><th>التاريخ</th><th>العهدة</th><th>الموظف</th><th>البند</th><th>الجهة</th><th>المبلغ</th><th>البيان</th></tr></thead><tbody>
+    ${d.custodyLines.map((l) => `<tr><td>${esc(l.date)}</td><td>${esc(l.custody_number)}</td><td>${esc(l.holder)}</td><td>${esc(CATEGORIES[l.category] || '')}</td><td>${esc(l.vendor)}</td><td>${money(l.amount)}</td><td>${esc(l.description)}</td></tr>`).join('')}
+  </tbody></table>` : ''}
   <h3>السندات المعتمدة</h3>
   <table><thead><tr><th>رقم السند</th><th>التاريخ</th><th>المستفيد</th><th>البند</th><th>الدفع</th><th>المبلغ</th><th>البيان</th></tr></thead><tbody>
     ${rows.length ? rows.slice().reverse().map((v) => `<tr><td>${esc(v.number)}</td><td>${esc(v.date)}</td><td>${esc(v.payee)}</td><td>${esc(v.category_name)}</td><td>${esc(v.method_name)}</td><td>${money(v.amount)}</td><td>${esc(v.description)}</td></tr>`).join('') : '<tr><td colspan="7">لا توجد سندات معتمدة</td></tr>'}

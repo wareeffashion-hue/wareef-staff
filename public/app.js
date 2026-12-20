@@ -2150,7 +2150,7 @@ PAGES.scan = async () => {
 
 startInk();
 mountAdditions({
-  $, $$, esc, api, act, toast, modal, render, refresh, PAGES, pill, statusPill, table, opt, icon, ICONS, fmtDate, fmtT, localIso, today, int, money, mn, formData, DED,
+  $, $$, esc, api, act, toast, modal, render, refresh, PAGES, pill, statusPill, table, opt, icon, ICONS, fmtDate, fmtT, localIso, today, addDays, int, money, mn, formData, DED,
   me: () => ME,
 });
 mountHr({

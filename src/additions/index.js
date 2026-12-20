@@ -24,10 +24,13 @@ import { listSelfies, selfieImage, selfieRetentionTick } from './selfie.js';
 import {
   createVoucher, decideVoucher, listVouchers, renderExpenses, renderVoucher, updateVoucher, voidVoucher, voucherCsv, voucherDetail, voucherFile,
 } from './vouchers.js';
+import {
+  addLine, createCustody, custodyCsv, custodyDetail, custodyTick, lineFile, listCustody, renderCustody, voidCustody, voidLine,
+} from './custody.js';
 import { PAGE_HEADERS, isFinance, people, requireFinance, requireSup } from './util.js';
 
 /** Jobs run once a minute by the notifier. */
-export const additionJobs = [decisionFilesTick, shortageDailyTick, chatRetentionTick, reviewTick, selfieRetentionTick];
+export const additionJobs = [decisionFilesTick, shortageDailyTick, chatRetentionTick, reviewTick, selfieRetentionTick, custodyTick];
 
 export function registerAdditions(r, db) {
   resolveManualDays(db); // days fixed by hand before the manual-punch rule: close their absence cases
@@ -129,6 +132,23 @@ export function registerAdditions(r, db) {
   r.get('/api/export/vouchers', ({ url, res, user }) => {
     const d = voucherCsv(db, user, { from: url.searchParams.get('from'), to: url.searchParams.get('to') });
     send(res, 200, toCsv(d.sections), { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="vouchers-${d.from}-${d.to}.csv"` });
+  }, page);
+
+  // ---------------------------------------------------------- cash custody
+  r.get('/api/custody', ({ url, user }) => listCustody(db, user, { status: url.searchParams.get('status') || 'active' }), auth);
+  r.post('/api/custody', async ({ req, user }) => createCustody(db, user, await body(req)), auth);
+  r.get('/api/custody/:id', ({ params, user }) => custodyDetail(db, user, params.id), auth);
+  r.post('/api/custody/:id/lines', async ({ req, params, user }) => addLine(db, user, params.id, await body(req)), auth);
+  r.post('/api/custody/:id/void', async ({ req, params, user }) => voidCustody(db, user, params.id, await body(req)), auth);
+  r.post('/api/custody-lines/:id/void', async ({ req, params, user }) => voidLine(db, user, params.id, await body(req)), auth);
+  r.get('/custody-file/:id', ({ params, res, user }) => {
+    const f = lineFile(db, user, params.id);
+    send(res, 200, f.buf, { 'Content-Type': f.type, 'Cache-Control': 'private, no-store' });
+  }, page);
+  r.get('/custody/:id', ({ params, res, user }) => send(res, 200, renderCustody(custodyDetail(db, user, params.id).custody), PAGE_HEADERS), page);
+  r.get('/api/export/custody', ({ url, res, user }) => {
+    const d = custodyCsv(db, user, { from: url.searchParams.get('from'), to: url.searchParams.get('to') });
+    send(res, 200, toCsv(d.sections), { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="custody-${d.from}-${d.to}.csv"` });
   }, page);
 
   // ---------------------------------------------------------- finance, delegated deductions, notes

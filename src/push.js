@@ -47,7 +47,7 @@ export function cardToPush(text) {
 const URGENT = new Set(['alarm_start', 'alarm_break', 'alarm_end', 'remind_in', 'remind_out', 'exit_over', 'exit_request', 'leave_status', 'exchange_due']);
 const ROUTE = { alarm_start: '#/today', alarm_break: '#/today', alarm_end: '#/today', remind_in: '#/today', remind_out: '#/today', exit_over: '#/today',
   leave_status: '#/leaves', request_status: '#/requests', ticket_reply: '#/tickets', deduction: '#/mine', debt_loan: '#/mine', debt_repayment: '#/mine',
-  payslip: '#/mine', award: '#/mine', exchange_arrived: '#/exchanges', exchange_due: '#/exchanges', exit_request: '#/dashboard', leave_request: '#/leaves', request: '#/requests', ticket: '#/tickets', summary: '#/dashboard', voucher: '#/treasury', voucher_status: '#/treasury' };
+  payslip: '#/mine', award: '#/mine', exchange_arrived: '#/exchanges', exchange_due: '#/exchanges', exit_request: '#/dashboard', leave_request: '#/leaves', request: '#/requests', ticket: '#/tickets', summary: '#/dashboard', voucher: '#/treasury', voucher_status: '#/treasury', custody_due: '#/treasury' };
 
 let sender = (sub, payload, opts) => webpush.sendNotification(sub, payload, opts);
 export const setPushSender = (fn) => { sender = fn; };   // tests
