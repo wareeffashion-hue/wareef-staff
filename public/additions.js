@@ -615,61 +615,112 @@ function wireVoucherForm(form, onSave) {
 }
 
 const CST = { pending: ['بانتظار اعتماد السند', 'warn'], open: ['مفتوحة', 'info'], overdue: ['معلّقة', 'bad'], settled: ['مسوّاة', 'good'], void: ['ملغية', ''] };
+const LST = { pending: ['بانتظار الاعتماد', 'warn'], approved: ['معتمد', 'good'], rejected: ['مرفوض', 'bad'] };
+const BAR_COLORS = { approved: '#2e7a4d', waiting: '#e0a23a', box: '#5b7fe0', 'box-expected': 'repeating-linear-gradient(45deg, #5b7fe0 0 6px, #a9bcf0 6px 12px)', short: '#b02a22' };
+
+/** Same parts as the printed statement: approved, waiting, cash in the box, shortage. */
+function custodyBars(c) {
+  const box = c.count ? c.count.counted : Math.max(0, c.expected);
+  const parts = [
+    ['approved', 'معتمد (نزل من الذمة)', c.spent + c.returned],
+    ['waiting', 'بانتظار الاعتماد', c.waiting],
+    [c.count ? 'box' : 'box-expected', c.count ? `بالصندوق (جرد ${C.fmtDate(c.count.date)})` : 'المفروض بالصندوق (ما انجرد)', box],
+    ['short', 'عجز', c.count ? c.count.shortage : 0],
+  ].filter(([, , v]) => v > 0);
+  const total = parts.reduce((t, [, , v]) => t + v, 0) || 1;
+  return `<div class="cu-bar" role="img" aria-label="${parts.map(([, l, v]) => `${l} ${C.money(v)}`).join('، ')}">${parts.map(([k, , v]) => `<i style="width:${(v / total) * 100}%;background:${BAR_COLORS[k]}"></i>`).join('')}</div>
+    <div class="cu-legend">${parts.map(([k, l, v]) => `<span><i style="background:${BAR_COLORS[k]}"></i>${C.esc(l)} <b>${C.money(v)}</b></span>`).join('')}</div>`;
+}
+
+function custodyCard(c, cu, { mine = false } = {}) {
+  const k = c.count;
+  const verdict = !k ? `<span class="muted small">ما انجرد الصندوق. المفروض فيه الحين <b>${C.money(c.expected)}</b> ر.س</span>`
+    : k.shortage ? `<span class="pill bad">عجز ${C.money(k.shortage)} ر.س</span> <span class="muted small">جرد ${C.fmtDate(k.date)}: المفروض ${C.money(k.expected)} والموجود ${C.money(k.counted)}</span>`
+      : k.surplus ? `<span class="pill warn">زيادة ${C.money(k.surplus)} ر.س</span> <span class="muted small">جرد ${C.fmtDate(k.date)}</span>`
+        : `<span class="pill good">مطابق</span> <span class="muted small">جرد ${C.fmtDate(k.date)}: ${C.money(k.counted)} ر.س</span>`;
+  return `<div class="item"><div class="top"><b>${C.esc(c.number)} · ${mine ? 'عهدتك' : C.esc(c.holder)}</b>${P(CST, c.status)}</div>
+    <div class="cu-nums"><span>العهدة <b>${C.money(c.amount)}</b></span><span>معتمد <b>${C.money(c.spent + c.returned)}</b></span><span>بانتظار الاعتماد <b>${C.money(c.waiting)}</b></span><span>${mine ? 'ذمتك' : 'ذمة المستلم'} <b>${C.money(c.remaining)}</b></span></div>
+    ${['open', 'overdue', 'settled'].includes(c.status) ? custodyBars(c) : ''}
+    ${['open', 'overdue'].includes(c.status) ? `<div>${verdict}</div>` : ''}
+    <div class="small wrap">${C.esc(c.purpose)}</div>
+    <div class="muted small">${C.fmtDate(c.date)} · تُسوّى قبل ${C.fmtDate(c.due_date)} · سند ${C.esc(c.voucher_number)}</div>
+    ${c.lines.length ? `<div class="ad-lines">${c.lines.map((l) => `<div class="small ${l.voided || l.status === 'rejected' ? 'muted' : ''}">${l.voided ? '<s>' : ''}${C.fmtDate(l.date)} · ${l.kind === 'expense' ? C.esc(l.category_name) : 'مبلغ مرجع'}${l.vendor ? ` · ${C.esc(l.vendor)}` : ''} · <b>${C.money(l.amount)}</b>${l.voided ? '</s> ملغية' : ` ${P(LST, l.status)}`}${l.status === 'rejected' && l.response ? ` <span class="muted">${C.esc(l.response)}</span>` : ''}
+      ${l.attachment ? `<a class="link" href="/custody-file/${l.id}" target="_blank" rel="noopener">الفاتورة</a>` : ''}
+      ${!l.voided && l.status === 'pending' && cu.canDecide ? `<button class="btn sm" data-lok="${l.id}">اعتماد</button><button class="link" data-lno="${l.id}">رفض</button>` : ''}
+      ${!l.voided && (cu.canDecide || (l.created_by === me().id && l.status === 'pending')) ? ` <button class="link" data-lvoid="${l.id}">إلغاء</button>` : ''}</div>`).join('')}</div>` : ''}
+    <div class="acts"><a class="link" href="/custody/${c.id}" target="_blank" rel="noopener">طباعة الكشف</a>
+      ${['open', 'overdue'].includes(c.status) ? `<button class="btn sm" data-line="${c.id}">تسجيل فاتورة أو إرجاع</button><button class="btn sm ghost" data-count="${c.id}">جرد الصندوق</button>` : ''}
+      ${['pending', 'open', 'overdue'].includes(c.status) && !c.lines.some((l) => !l.voided && l.status !== 'rejected') ? `<button class="link" data-cvoid="${c.id}">إلغاء العهدة</button>` : ''}</div>
+  </div>`;
+}
 
 async function custodyTab(pg, d) {
   const st = sessionStorage.getItem('cu-status') || 'active';
   const cu = await C.api(`/api/custody?status=${st}`);
   const box = C.$('#tr-custody', pg);
+  const all = [...cu.custody, ...cu.mine.filter((m) => !cu.custody.some((c) => c.id === m.id))];
   box.innerHTML = `
+    ${cu.mine.length ? `<section class="panel"><header><h2>عهدتي</h2><span class="muted small">المصروف يُعتمد من المدير، وبعد اعتماده ينزل من ذمتك. المفروض بالصندوق = العهدة ناقص كل اللي سلّمته وما انرفض.</span></header>
+      <div class="list">${cu.mine.map((c) => custodyCard(c, cu, { mine: true })).join('')}</div></section>` : ''}
     <div class="kpis">
-      <div class="kpi"><b>${C.money(cu.outstanding)}</b><span>مبالغ عند الموظفين</span></div>
+      <div class="kpi"><b>${C.money(cu.outstanding)}</b><span>ذمم العهد عند الموظفين</span></div>
       <div class="kpi"><b>${C.int(cu.counts.open)}</b><span>عهد مفتوحة</span></div>
-      <div class="kpi ${cu.counts.overdue ? 'bad' : ''}"><b>${C.int(cu.counts.overdue)}</b><span>معلّقة تجاوزت موعدها</span></div>
-      <div class="kpi ${cu.counts.pending ? 'warn' : ''}"><b>${C.int(cu.counts.pending)}</b><span>بانتظار اعتماد السند</span></div></div>
+      <div class="kpi ${cu.counts.lines ? 'warn' : ''}"><b>${C.int(cu.counts.lines)}</b><span>${cu.canDecide ? 'مصروفات تنتظر اعتمادك' : 'مصروفات تنتظر الاعتماد'}</span></div>
+      <div class="kpi ${cu.counts.shortage ? 'bad' : ''}"><b>${C.int(cu.counts.shortage)}</b><span>عهد فيها عجز بآخر جرد</span></div>
+      <div class="kpi ${cu.counts.overdue ? 'bad' : ''}"><b>${C.int(cu.counts.overdue)}</b><span>معلّقة تجاوزت موعدها</span></div></div>
     <div class="grid2">
       <section class="panel"><header><h2>صرف عهدة نقدية</h2></header>
         <form class="form" id="cuF">
           <div class="row"><label class="f">الموظف المستلم<select name="user_id" required>${C.opt('', 'اختر الموظف')}${cu.people.filter((p) => p.id !== me().id || me().role === 'admin').map((p) => C.opt(p.id, p.name)).join('')}</select></label>
             <label class="f">المبلغ (ر.س)<input type="number" name="amount" min="0.01" step="0.01" required></label></div>
-          <label class="f">الغرض<input name="purpose" maxlength="300" required placeholder="مثال: مشتريات تغليف وضيافة للمحل"></label>
+          <label class="f">الغرض<input name="purpose" maxlength="300" required placeholder="مثال: صندوق مصروفات المحل اليومية"></label>
           <div class="row"><label class="f">التاريخ<input type="date" name="date" value="${C.today()}" required></label>
             <label class="f">تُسوّى قبل<input type="date" name="due_date" value="${C.addDays(C.today(), cu.defaultDays)}"></label></div>
           <div class="row"><label class="f">طريقة الصرف<select name="method">${Object.entries(cu.methods).map(([k, l]) => C.opt(k, l, 'cash')).join('')}</select></label>
             <label class="f">المرجع<input name="method_ref" maxlength="60"></label></div>
-          <p class="muted small">تنصرف بسند صرف يمشي على الاعتماد مثل أي سند، وبعد ${cu.defaultDays} أيام بدون تسوية تصير معلّقة ويوصل تنبيه يومي.</p>
+          <p class="muted small">تنصرف بسند صرف يمشي على الاعتماد، وكل فاتورة منها تنتظر اعتماد المدير قبل ما تنزل من ذمة المستلم. بعد ${cu.defaultDays} أيام بدون تسوية تصير معلّقة.</p>
           <button class="btn" type="submit">${d.canDecide ? 'صرف العهدة' : 'صرف وإرسال للاعتماد'}</button></form></section>
       <section class="panel"><header><h2>العهد</h2><div class="acts">
           <div class="seg" role="tablist">${[['active', 'الحالية'], ['closed', 'المقفلة'], ['all', 'الكل']].map(([k, l]) => `<button type="button" data-cst="${k}" class="${k === st ? 'on' : ''}">${l}</button>`).join('')}</div>
           <a class="btn sm ghost" href="/api/export/custody">تصدير Excel</a></div></header>
-        ${cu.custody.length ? `<div class="list">${cu.custody.map((c) => `<div class="item"><div class="top"><b>${C.esc(c.number)} · ${C.esc(c.holder)}</b>${P(CST, c.status)}</div>
-          <div class="small">${C.money(c.amount)} ر.س · مصروف ${C.money(c.spent)} · مرجع ${C.money(c.returned)} · <b>المتبقي ${C.money(c.remaining)}</b></div>
-          <div class="small wrap">${C.esc(c.purpose)}</div>
-          <div class="muted small">${C.fmtDate(c.date)} · تُسوّى قبل ${C.fmtDate(c.due_date)} · سند ${C.esc(c.voucher_number)}</div>
-          ${c.lines.length ? `<div class="ad-lines">${c.lines.map((l) => `<div class="small ${l.voided ? 'muted' : ''}">${l.voided ? '<s>' : ''}${C.fmtDate(l.date)} · ${l.kind === 'expense' ? C.esc(l.category_name) : 'مبلغ مرجع'}${l.vendor ? ` · ${C.esc(l.vendor)}` : ''} · ${C.money(l.amount)}${l.voided ? '</s> ملغية' : ''}
-            ${l.attachment ? `<a class="link" href="/custody-file/${l.id}" target="_blank" rel="noopener">الفاتورة</a>` : ''}${!l.voided && (d.canDecide || l.created_by === me().id) ? ` <button class="link" data-lvoid="${l.id}">إلغاء</button>` : ''}</div>`).join('')}</div>` : ''}
-          <div class="acts"><a class="link" href="/custody/${c.id}" target="_blank" rel="noopener">طباعة الكشف</a>
-            ${['open', 'overdue'].includes(c.status) ? `<button class="btn sm" data-line="${c.id}">تسجيل فاتورة أو إرجاع</button>` : ''}
-            ${['pending', 'open', 'overdue'].includes(c.status) && !c.spent && !c.returned ? `<button class="link" data-cvoid="${c.id}">إلغاء العهدة</button>` : ''}</div>
-        </div>`).join('')}</div>` : '<p class="empty">ما فيه عهد هنا</p>'}
+        ${cu.custody.length ? `<div class="list">${cu.custody.map((c) => custodyCard(c, cu)).join('')}</div>` : '<p class="empty">ما فيه عهد هنا</p>'}
       </section>
     </div>`;
-  const byId = (id) => cu.custody.find((c) => c.id === Number(id));
+  const byId = (id) => all.find((c) => c.id === Number(id));
   C.$$('[data-cst]', box).forEach((b) => { b.onclick = () => { sessionStorage.setItem('cu-status', b.dataset.cst); C.refresh(); }; });
   C.$('#cuF', box).onsubmit = async (e) => { e.preventDefault(); if (await C.act(C.$('button[type=submit]', e.target), () => C.api('/api/custody', { method: 'POST', body: C.formData(e.target) }), 'انصرفت العهدة')) C.refresh(); };
   C.$$('[data-cvoid]', box).forEach((b) => { b.onclick = async () => { const why = askReason('سبب إلغاء العهدة (يُلغى سندها ويبقى رقمه)'); if (why && await C.act(b, () => C.api(`/api/custody/${b.dataset.cvoid}/void`, { method: 'POST', body: { reason: why } }), 'أُلغيت العهدة')) C.refresh(); }; });
   C.$$('[data-lvoid]', box).forEach((b) => { b.onclick = async () => { const why = askReason('سبب إلغاء الحركة'); if (why && await C.act(b, () => C.api(`/api/custody-lines/${b.dataset.lvoid}/void`, { method: 'POST', body: { reason: why } }), 'أُلغيت الحركة')) C.refresh(); }; });
+  C.$$('[data-lok]', box).forEach((b) => { b.onclick = async () => { if (await C.act(b, () => C.api(`/api/custody-lines/${b.dataset.lok}/decide`, { method: 'POST', body: { status: 'approved' } }), 'اعتُمدت ونزلت من الذمة')) C.refresh(); }; });
+  C.$$('[data-lno]', box).forEach((b) => { b.onclick = async () => { const why = askReason('سبب الرفض (يبقى المبلغ على المستلم)'); if (why && await C.act(b, () => C.api(`/api/custody-lines/${b.dataset.lno}/decide`, { method: 'POST', body: { status: 'rejected', response: why } }), 'رُفضت')) C.refresh(); }; });
+  C.$$('[data-count]', box).forEach((b) => { b.onclick = () => {
+    const c = byId(b.dataset.count);
+    C.modal(`جرد صندوق ${c.number}`, `<form class="form" id="ccF">
+        <p class="small">المفروض بالصندوق الحين: <b>${C.money(c.expected)} ر.س</b> (العهدة ${C.money(c.amount)} ناقص اللي انسلّم: معتمد ${C.money(c.spent + c.returned)} وبانتظار الاعتماد ${C.money(c.waiting)}).</p>
+        <div class="row"><label class="f">المبلغ الموجود فعلاً (ر.س)<input type="number" name="counted" min="0" step="0.01" required></label>
+          <label class="f">تاريخ الجرد<input type="date" name="date" value="${C.today()}" required></label></div>
+        <label class="f">ملاحظة<input name="note" maxlength="300"></label>
+        <button class="btn" type="submit">حفظ الجرد</button></form>`, (dl) => {
+      C.$('#ccF', dl).onsubmit = async (e) => {
+        e.preventDefault();
+        const r = await C.act(C.$('button[type=submit]', e.target), () => C.api(`/api/custody/${c.id}/count`, { method: 'POST', body: C.formData(e.target) }));
+        if (r) { const k = r.custody.count; C.toast(k.shortage ? `عجز ${C.money(k.shortage)} ر.س` : k.surplus ? `زيادة ${C.money(k.surplus)} ر.س` : 'الصندوق مطابق'); dl.close(); C.refresh(); }
+      };
+    });
+  }; });
   C.$$('[data-line]', box).forEach((b) => { b.onclick = () => {
     const c = byId(b.dataset.line);
-    C.modal(`${c.number} · المتبقي ${C.money(c.remaining)} ر.س`, `<form class="form" id="clF">
+    C.modal(`${c.number} · المفروض بالصندوق ${C.money(c.expected)} ر.س`, `<form class="form" id="clF">
         <div class="seg" role="radiogroup"><button type="button" class="on" data-k="expense">فاتورة مصروف</button><button type="button" data-k="return">إرجاع مبلغ نقداً</button></div>
         <input type="hidden" name="kind" value="expense">
         <div class="row"><label class="f">التاريخ<input type="date" name="date" value="${C.today()}" required></label>
-          <label class="f">المبلغ (ر.س)<input type="number" name="amount" min="0.01" max="${c.remaining}" step="0.01" required></label></div>
+          <label class="f">المبلغ (ر.س)<input type="number" name="amount" min="0.01" max="${c.expected}" step="0.01" required></label></div>
         <div data-exp><div class="row"><label class="f">البند<select name="category">${C.opt('', 'اختر البند')}${Object.entries(cu.categories).map(([k, l]) => C.opt(k, l)).join('')}</select></label>
           <label class="f">منه الضريبة<input type="number" name="vat" min="0" step="0.01" placeholder="0"></label></div>
           <label class="f">الجهة (المحل أو المورد)<input name="vendor" maxlength="120"></label>
           <label class="f">صورة الفاتورة<input type="file" accept="image/*" data-file></label></div>
         <label class="f">البيان<input name="description" maxlength="400"></label>
+        ${cu.canDecide ? '' : '<p class="muted small">تنتظر اعتماد المدير، وبعدها تنزل من الذمة.</p>'}
         <button class="btn" type="submit">حفظ</button></form>`, (dl) => {
       const form = C.$('#clF', dl);
       C.$$('[data-k]', form).forEach((t) => { t.onclick = () => {
@@ -680,7 +731,7 @@ async function custodyTab(pg, d) {
         e.preventDefault();
         const body = C.formData(form);
         const file = C.$('[data-file]', form).files[0];
-        const r = await C.act(C.$('button[type=submit]', form), async () => { if (file && body.kind === 'expense') body.attachment = await shrink(file, 1600); return C.api(`/api/custody/${c.id}/lines`, { method: 'POST', body }); }, 'تم التسجيل');
+        const r = await C.act(C.$('button[type=submit]', form), async () => { if (file && body.kind === 'expense') body.attachment = await shrink(file, 1600); return C.api(`/api/custody/${c.id}/lines`, { method: 'POST', body }); }, cu.canDecide ? 'تم التسجيل' : 'وصلت للمدير للاعتماد');
         if (r) { dl.close(); C.refresh(); }
       };
     });

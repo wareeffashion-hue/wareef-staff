@@ -135,7 +135,7 @@ const ref = (v) => `${v.number} · ${v.payee}`;
 /** Expense lines of approved custodies dated in a period (they are expenses too, paid from the custody). */
 export const custodyExpenses = (db, from, to) => db.prepare(`SELECT l.*, c.number AS custody_number, u.name AS holder FROM custody_lines l
   JOIN cash_custody c ON c.id = l.custody_id JOIN vouchers v ON v.id = c.voucher_id JOIN users u ON u.id = c.user_id
-  WHERE l.kind = 'expense' AND l.voided = 0 AND v.status = 'approved' AND l.date BETWEEN ? AND ? ORDER BY l.date, l.id`).all(from, to);
+  WHERE l.kind = 'expense' AND l.voided = 0 AND l.status = 'approved' AND v.status = 'approved' AND l.date BETWEEN ? AND ? ORDER BY l.date, l.id`).all(from, to);
 
 /** Vouchers of a period with totals, the categories for the form and the expenses by category (vouchers and custody receipts). */
 export function listVouchers(db, user, { month, status = '' } = {}) {
@@ -258,7 +258,7 @@ export function voidVoucher(db, user, id, b) {
   const v = row(db, id);
   if (v.status === 'void') throw new HttpError(400, 'السند ملغي من قبل');
   if (user.role !== 'admin' && (v.created_by !== user.id || v.status === 'approved')) throw new HttpError(403, 'إلغاء السند المعتمد عند المدير');
-  if (v.category === 'custody' && db.prepare('SELECT 1 FROM custody_lines l JOIN cash_custody c ON c.id = l.custody_id WHERE c.voucher_id = ? AND l.voided = 0').get(v.id)) {
+  if (v.category === 'custody' && db.prepare('SELECT 1 FROM custody_lines l JOIN cash_custody c ON c.id = l.custody_id WHERE c.voucher_id = ? AND l.voided = 0 AND l.status <> \'rejected\'').get(v.id)) {
     throw new HttpError(400, 'على العهدة مصروفات أو مبالغ مرجعة، ألغِها أول');
   }
   const reason = text(b.reason, 300);

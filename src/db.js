@@ -744,6 +744,29 @@ const MIGRATIONS = [
   CREATE INDEX IF NOT EXISTS custody_lines_custody ON custody_lines(custody_id);
   CREATE INDEX IF NOT EXISTS custody_lines_date ON custody_lines(date);
   `,
+  // v19 — custody lines need the owner's approval (2026-12-20): an expense or cash handed back lowers what the
+  // holder owes only once approved. Lines from before stay approved. Cash counts of the custody's box are kept
+  // in full, so a shortage or surplus can be traced to the count that showed it.
+  (db) => {
+    const has = (c) => db.prepare("SELECT 1 FROM pragma_table_info('custody_lines') WHERE name = ?").get(c);
+    if (!has('status')) db.exec("ALTER TABLE custody_lines ADD COLUMN status TEXT NOT NULL DEFAULT 'approved' CHECK (status IN ('pending', 'approved', 'rejected'))");
+    if (!has('decided_by')) db.exec('ALTER TABLE custody_lines ADD COLUMN decided_by INTEGER REFERENCES users(id) ON DELETE SET NULL');
+    if (!has('decided_at')) db.exec('ALTER TABLE custody_lines ADD COLUMN decided_at INTEGER');
+    if (!has('response')) db.exec("ALTER TABLE custody_lines ADD COLUMN response TEXT NOT NULL DEFAULT ''");
+    db.exec(`
+  CREATE TABLE IF NOT EXISTS custody_counts (
+    id INTEGER PRIMARY KEY,
+    custody_id INTEGER NOT NULL REFERENCES cash_custody(id),
+    date TEXT NOT NULL,
+    counted REAL NOT NULL CHECK (counted >= 0),
+    expected REAL NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS custody_counts_custody ON custody_counts(custody_id, id);
+    `);
+  },
 ];
 
 export function openDb(path) {

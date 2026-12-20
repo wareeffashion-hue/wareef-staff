@@ -25,7 +25,7 @@ import {
   createVoucher, decideVoucher, listVouchers, renderExpenses, renderVoucher, updateVoucher, voidVoucher, voucherCsv, voucherDetail, voucherFile,
 } from './vouchers.js';
 import {
-  addLine, createCustody, custodyCsv, custodyDetail, custodyTick, lineFile, listCustody, renderCustody, voidCustody, voidLine,
+  addLine, countCash, createCustody, custodyCsv, custodyDetail, custodyTick, decideLine, lineFile, listCustody, renderCustody, voidCustody, voidLine,
 } from './custody.js';
 import { PAGE_HEADERS, isFinance, people, requireFinance, requireSup } from './util.js';
 
@@ -141,6 +141,8 @@ export function registerAdditions(r, db) {
   r.post('/api/custody/:id/lines', async ({ req, params, user }) => addLine(db, user, params.id, await body(req)), auth);
   r.post('/api/custody/:id/void', async ({ req, params, user }) => voidCustody(db, user, params.id, await body(req)), auth);
   r.post('/api/custody-lines/:id/void', async ({ req, params, user }) => voidLine(db, user, params.id, await body(req)), auth);
+  r.post('/api/custody-lines/:id/decide', async ({ req, params, user }) => decideLine(db, user, params.id, await body(req)), auth);
+  r.post('/api/custody/:id/count', async ({ req, params, user }) => countCash(db, user, params.id, await body(req)), auth);
   r.get('/custody-file/:id', ({ params, res, user }) => {
     const f = lineFile(db, user, params.id);
     send(res, 200, f.buf, { 'Content-Type': f.type, 'Cache-Control': 'private, no-store' });
