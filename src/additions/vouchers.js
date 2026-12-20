@@ -110,22 +110,28 @@ export function saveFile(id, dataUrl, dir = fileDir()) {
 }
 
 /** The voucher's fields from a request body, checked. */
-function fields(b, { internal = false } = {}) {
+function fields(b, { internal = false, db = null } = {}) {
   const category = CATEGORIES[b.category] ? b.category : null;
   if (!category) throw new HttpError(400, 'اختر بند الصرف');
   if (category === 'custody' && !internal) throw new HttpError(400, 'العهدة النقدية تنصرف من تبويب «العهد»');
   const method = METHODS[b.method] ? b.method : null;
   if (!method) throw new HttpError(400, 'اختر طريقة الدفع');
-  const payee = text(b.payee, 120);
+  // a merchant payment names the merchant from the merchants list, so it lands on their account
+  let merchant = null;
+  if (category === 'merchant') {
+    merchant = db?.prepare('SELECT * FROM merchants WHERE id = ? AND active = 1').get(Number(b.merchant_id)) || null;
+    if (!merchant) throw new HttpError(400, 'اختر التاجر من القائمة (يضاف من تبويب «التجار»)');
+  }
+  const payee = merchant ? merchant.name : text(b.payee, 120);
   if (!payee) throw new HttpError(400, 'اكتب اسم المستفيد');
   const amount = num(b.amount, 0.01, 1e8);
   const vat = b.vat === '' || b.vat === undefined || b.vat === null ? 0 : num(b.vat, 0, 1e8);
   if (vat > amount) throw new HttpError(400, 'الضريبة أكبر من المبلغ');
-  const payeeVat = text(b.payee_vat, 20).replace(/\s/g, '');
+  const payeeVat = (text(b.payee_vat, 20) || merchant?.vat_number || '').replace(/\s/g, '');
   if (payeeVat && !/^3\d{13}3$/.test(payeeVat)) throw new HttpError(400, 'الرقم الضريبي 15 رقماً يبدأ وينتهي بـ 3');
   return {
     date: needDate(b.date, localDate()), payee, payee_vat: payeeVat, category, method, method_ref: text(b.method_ref, 60),
-    amount, vat, description: text(b.description, 600),
+    amount, vat, description: text(b.description, 600), merchant_id: merchant ? merchant.id : null,
   };
 }
 
@@ -166,6 +172,7 @@ export function listVouchers(db, user, { month, status = '' } = {}) {
     pending: db.prepare("SELECT COUNT(*) n FROM vouchers WHERE status = 'pending'").get().n,
     byCategory, categories: Object.fromEntries(Object.entries(CATEGORIES).filter(([k]) => k !== 'custody')), expenseCategories: EXPENSE_CATEGORIES,
     methods: METHODS, statuses: STATUS, canDecide: user.role === 'admin',
+    merchants: db.prepare('SELECT id, name, vat_number FROM merchants WHERE active = 1 ORDER BY name').all(),
   };
 }
 
@@ -183,15 +190,15 @@ const nextNumber = (db, date) => {
 
 export function createVoucher(db, user, b, { internal = false, after = null } = {}) {
   requireFinance(user);
-  const f = fields(b, { internal });
+  const f = fields(b, { internal, db });
   assertOpen(db, f.date);
   const owner = user.role === 'admin';
   const id = tx(db, () => {
     const n = nextNumber(db, f.date);
     const now = Date.now();
-    const vid = Number(db.prepare(`INSERT INTO vouchers (year, seq, number, date, payee, payee_vat, category, method, method_ref, amount, vat, description,
-        status, created_by, created_at, decided_by, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(n.year, n.seq, n.number, f.date, f.payee, f.payee_vat, f.category, f.method, f.method_ref, f.amount, f.vat, f.description,
+    const vid = Number(db.prepare(`INSERT INTO vouchers (year, seq, number, date, payee, payee_vat, category, method, method_ref, amount, vat, description, merchant_id,
+        status, created_by, created_at, decided_by, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(n.year, n.seq, n.number, f.date, f.payee, f.payee_vat, f.category, f.method, f.method_ref, f.amount, f.vat, f.description, f.merchant_id,
         owner ? 'approved' : 'pending', user.id, now, owner ? user.id : null, owner ? now : null).lastInsertRowid);
     after?.(vid);
     return vid;
@@ -213,12 +220,12 @@ export function updateVoucher(db, user, id, b) {
   const v = row(db, id);
   if (!canEdit(user, v)) throw new HttpError(400, 'يتعدّل السند فقط وهو بانتظار الاعتماد، ومن اللي أعدّه');
   if (v.category === 'custody') throw new HttpError(400, 'سند العهدة ما يتعدّل: ألغِ العهدة واصرف وحدة جديدة');
-  const f = fields({ ...v, ...b });
+  const f = fields({ ...v, ...b }, { db });
   assertOpen(db, v.date);
   assertOpen(db, f.date);
   if (f.date.slice(0, 4) !== v.date.slice(0, 4)) throw new HttpError(400, 'ما يتغيّر تاريخ السند لسنة ثانية، لأن رقمه من سنته');
-  db.prepare(`UPDATE vouchers SET date = ?, payee = ?, payee_vat = ?, category = ?, method = ?, method_ref = ?, amount = ?, vat = ?, description = ? WHERE id = ?`)
-    .run(f.date, f.payee, f.payee_vat, f.category, f.method, f.method_ref, f.amount, f.vat, f.description, v.id);
+  db.prepare(`UPDATE vouchers SET date = ?, payee = ?, payee_vat = ?, category = ?, method = ?, method_ref = ?, amount = ?, vat = ?, description = ?, merchant_id = ? WHERE id = ?`)
+    .run(f.date, f.payee, f.payee_vat, f.category, f.method, f.method_ref, f.amount, f.vat, f.description, f.merchant_id, v.id);
   if (b.attachment) db.prepare('UPDATE vouchers SET attachment = ? WHERE id = ?').run(saveFile(v.id, b.attachment), v.id);
   audit(db, user.id, 'voucher.update', null, { number: v.number });
   logChange(db, { actor: user, area: 'treasury', action: 'تعديل سند صرف', ref: ref(v), before: `${v.amount} ر.س · ${v.payee}`, after: `${f.amount} ر.س · ${f.payee}`, reason: text(b.reason, 300) });
