@@ -9,6 +9,7 @@ import { htmlToPdf } from '../pdf.js';
 import { localDate } from '../time.js';
 import { waConnected, waSendDocument } from '../wa.js';
 import { link, msg, toUser } from './alerts.js';
+import { notifyManager } from '../notify.js';
 import { escHtml as esc, needDate, requireSup, text } from './util.js';
 
 const asset = (name, type) => `data:${type};base64,${readFileSync(new URL(`./assets/${name}`, import.meta.url)).toString('base64')}`;
@@ -20,6 +21,9 @@ const assets = () => (ASSETS ??= {
 
 const ORG = 'مؤسسة تصاميم وريف التجارية';
 const SIGNER = 'إبراهيم محمد عبدالله';
+
+/** Only the owner, or someone the owner gave the signing permission, issues a decision under the signature and stamp. */
+export const canSign = (user) => user.role === 'admin' || (user.perms.includes('sign_decisions') && user.perms.includes('supervisor'));
 const ORDINALS = ['الأولى', 'الثانية', 'الثالثة', 'الرابعة', 'الخامسة', 'السادسة', 'السابعة', 'الثامنة', 'التاسعة', 'العاشرة',
   'الحادية عشرة', 'الثانية عشرة', 'الثالثة عشرة', 'الرابعة عشرة', 'الخامسة عشرة'];
 
@@ -87,6 +91,7 @@ header .org span { color: var(--muted); font-size: 11px; }
 .art b { color: var(--ink); }
 .art.warn { background: linear-gradient(90deg, rgb(199 51 79 / 0%), rgb(199 51 79 / 5%)); border-radius: 10px; padding-inline: 3mm; border: 1px solid rgb(199 51 79 / 22%); margin: 1.2mm 0; }
 .art.warn .no i { background: #c7334f; }
+.sig.draft .dnote { color: var(--muted); font-size: 10px; } .sig.draft { border: 1px dashed var(--line); border-radius: 3mm; min-height: 22mm; display: grid; place-items: center; text-align: center; padding: 3mm; }
 .sign { display: grid; grid-template-columns: 1fr 1.1fr 30mm; gap: 6mm; align-items: center; margin-top: 4mm; break-inside: avoid; }
 .sign .who { display: grid; gap: 1px; } .sign .who b { font-size: 15px; }
 .lbl { font-size: 10.5px; color: var(--muted); }
@@ -119,8 +124,8 @@ header .org span { color: var(--muted); font-size: 11px; }
   ${articles.map((x, i) => `<div class="art${x.warn ? ' warn' : ''}"><h3><span class="no"><i></i>المادة ${ORDINALS[i] || i + 1}</span>${esc(x.title)}</h3>${rich(x.body)}</div>`).join('')}
   <div class="sign">
     <div class="who"><span class="lbl">يُعتمد،</span><b>${SIGNER}</b><span class="lbl">${ORG}</span></div>
-    <div class="sig"><img src="${a.signature}" alt="التوقيع"><span class="lbl">التوقيع</span></div>
-    <img class="stamp" src="${a.stamp}" alt="الختم">
+    ${d.status === 'issued' ? `<div class="sig"><img src="${a.signature}" alt="التوقيع"><span class="lbl">التوقيع</span></div>
+    <img class="stamp" src="${a.stamp}" alt="الختم">` : '<div class="sig draft"><span class="dnote">مسودة: التوقيع والختم يظهران بعد الإصدار</span></div>'}
   </div>
   <div class="foot"><span>${ORG} · قرار إداري ${esc(d.number)}</span><span>${esc(gregorian(d.issued_date))}</span></div>
 </article>
@@ -162,6 +167,10 @@ export function createDecision(db, user, body) {
                                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .run(n.seq, n.hy, n.number, c.title, c.subtitle, c.preamble, c.articles, c.issued_date, c.effective_date, user.id, Date.now()).lastInsertRowid);
   audit(db, user.id, 'decision.create', null, { id, number: n.number });
+  if (!canSign(user)) {
+    notifyManager(db, 'decision_draft', msg.card({ icon: '📜', title: 'مسودة قرار بانتظار إصدارك', manager: true,
+      fields: [['القرار', c.title], ['جهّزها', user.name]], steps: ['راجع المسودة', 'أصدرها بتوقيعك وختمك أو عدّلها'], link: link(db, '#/decisions') }), `decision:draft:${id}`);
+  }
   return { ok: true, id, decision: getDecision(db, id) };
 }
 
@@ -192,6 +201,7 @@ export function listDecisions(db, user) {
         (SELECT COUNT(*) FROM decision_recipients r WHERE r.decision_id = d.id AND r.seen_at IS NOT NULL) AS seen,
         (SELECT COUNT(*) FROM decision_recipients r WHERE r.decision_id = d.id AND r.ack_at IS NOT NULL) AS acked
       FROM decisions d LEFT JOIN users u ON u.id = d.created_by ORDER BY d.id DESC LIMIT 100`).all(),
+    canIssue: canSign(user),
   };
 }
 
@@ -206,6 +216,7 @@ export function decisionDetail(db, user, id) {
 /** Issue: the number is final, each employee gets the link on WhatsApp, and the PDF follows from the file queue. */
 export function issueDecision(db, user, id, body) {
   requireSup(user);
+  if (!canSign(user)) throw new HttpError(403, 'إصدار القرار بالتوقيع والختم عند المدير أو من أعطاه صلاحية التوقيع. المسودة محفوظة ووصل المدير تنبيه');
   const d = getDecision(db, id);
   if (d.status !== 'draft') throw new HttpError(400, 'القرار صادر مسبقاً');
   const ids = body.user_ids === 'all'

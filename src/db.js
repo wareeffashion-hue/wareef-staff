@@ -841,6 +841,11 @@ const MIGRATIONS = [
   CREATE INDEX IF NOT EXISTS treasury_notes_ref ON treasury_notes(ref_type, ref_id);
   CREATE INDEX IF NOT EXISTS treasury_notes_date ON treasury_notes(date);
   `,
+  // v22 — job roles (2026-12-20): the role an employee was given on the staff screen (accountant,
+  // supervisor, ...). It is a label and a starting set of permissions; the permissions decide access.
+  (db) => {
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'job_role'").get()) db.exec("ALTER TABLE users ADD COLUMN job_role TEXT NOT NULL DEFAULT ''");
+  },
 ];
 
 export function openDb(path) {

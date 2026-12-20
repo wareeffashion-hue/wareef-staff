@@ -1601,7 +1601,7 @@ PAGES.staff = async () => {
         d.users.map((u) => `<tr><td><b>${esc(u.name)}</b>${u.role === 'admin' ? ` ${pill('مدير', 'info')}` : ''}</td><td dir="ltr">${esc(u.username)}</td>
           <td>${u.has_password ? pill('مفعّل', 'good') : pill('بدون كلمة مرور', 'warn')}</td><td dir="ltr" class="small">${u.role === 'admin' ? '—' : (u.phone ? esc(u.phone) : '<span class="muted">—</span>')}</td><td>${u.push_devices ? pill(`${u.push_devices} جهاز`, 'good') : '<span class="muted small">غير مفعّلة</span>'}</td><td>${u.role === 'admin' ? '—' : money(u.salary)}</td>
           <td class="wrap">${u.role === 'admin' ? '—' : esc(periodName(u.periods))}</td><td>${u.day_off === null ? 'لا يوجد' : DAYS[u.day_off]}</td>
-          <td class="wrap small">${u.role === 'admin' ? 'كل شيء' : (u.perms.map((k) => esc(permName(k))).join('، ') || '—')}</td><td>${u.active ? pill('نشط', 'good') : pill('موقوف', '')}</td>
+          <td class="wrap small">${u.role === 'admin' ? 'كل شيء' : `${u.job_role ? `<b>${esc(d.roles.find((r) => r.key === u.job_role)?.name || '')}</b> · ` : ''}${u.perms.map((k) => esc(permName(k))).join('، ') || '—'}`}</td><td>${u.active ? pill('نشط', 'good') : pill('موقوف', '')}</td>
           <td><button class="btn sm ghost" data-e="${u.id}">تعديل</button></td></tr>`))}
       <p class="muted small">الموظف بدون كلمة مرور لا يستطيع الدخول. اضغط «تعديل» وحدد له كلمة مرور ثم أعطه اسم المستخدم وكلمة المرور.</p>
     </section>`);
@@ -1615,16 +1615,28 @@ PAGES.staff = async () => {
       <fieldset style="border:1px solid var(--line);border-radius:8px;padding:10px 14px"><legend class="small">فترات الدوام</legend>
         <div class="row">${d.periods.map((p) => `<label class="check"><input type="checkbox" name="p_${p.id}" id="u-p-${p.id}" ${!u?.periods || u.periods.includes(p.id) ? 'checked' : ''}>${esc(p.name)}</label>`).join('')}</div></fieldset>
       <div class="row"><label class="f">الإجازة الأسبوعية<select name="day_off" id="u-off">${opt('', 'لا يوجد', u?.day_off ?? '')}${DAYS.map((n, i) => opt(i, n, u?.day_off ?? '')).join('')}</select></label></div>
+      <label class="f">الدور الوظيفي<select name="job_role" id="u-role">${opt('', 'مخصص (أختار الصلاحيات بنفسي)', u?.job_role || '')}${d.roles.map((r) => opt(r.key, r.name, u?.job_role || '')).join('')}</select></label>
+      <p class="muted small" style="margin:-4px 0 0">الدور يعلّم صلاحياته الجاهزة، وتقدر تعدّلها تحت. صلاحية التوقيع والختم ما تدخل في أي دور، تعطيها بنفسك.</p>
       <fieldset style="border:1px solid var(--line);border-radius:8px;padding:10px 14px"><legend class="small">الصلاحيات: وش يقدر يسجّل</legend>
         <div style="display:grid;gap:6px">${d.permissions.map((p) => `<label class="check"><input type="checkbox" name="perm_${p.key}" id="u-perm-${p.key.replace(':', '-')}" ${u?.perms?.includes(p.key) ? 'checked' : ''}>${esc(p.name)}</label>`).join('')}</div></fieldset>
       ${u ? `<label class="check"><input type="checkbox" name="active" id="u-active" ${u.active ? 'checked' : ''}>حساب نشط (إلغاء التفعيل يوقف دخوله ويخفيه من التقارير)</label>` : ''}`}
       <button class="btn" type="submit">حفظ</button></form>`, (dl) => {
+    const roleSel = $('#u-role', dl);
+    if (roleSel) roleSel.onchange = () => {
+      const r = d.roles.find((x) => x.key === roleSel.value);
+      if (!r) return;
+      for (const p of d.permissions) {
+        if (p.key.startsWith('m:') || p.key === 'sign_decisions') continue;
+        const box = $(`#u-perm-${p.key.replace(':', '-')}`, dl);
+        if (box) box.checked = r.perms.includes(p.key);
+      }
+    };
     $('#uF', dl).onsubmit = async (e) => {
       e.preventDefault();
       const f = formData(e.target);
       const body = { name: f.name, username: f.username, ...(f.password ? { password: f.password } : {}) };
       if (u?.role !== 'admin') {
-        Object.assign(body, { salary: f.salary || 0, phone: f.phone || '', day_off: f.day_off, perms: d.permissions.filter((p) => f[`perm_${p.key}`]).map((p) => p.key), periods: d.periods.filter((p) => f[`p_${p.id}`]).map((p) => p.id) });
+        Object.assign(body, { job_role: f.job_role || '', salary: f.salary || 0, phone: f.phone || '', day_off: f.day_off, perms: d.permissions.filter((p) => f[`perm_${p.key}`]).map((p) => p.key), periods: d.periods.filter((p) => f[`p_${p.id}`]).map((p) => p.id) });
         if (body.periods.length === d.periods.length) body.periods = null;
         if (u) body.active = f.active;
         if (u && Number(body.salary) !== Number(u.salary || 0)) {

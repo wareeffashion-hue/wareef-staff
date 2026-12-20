@@ -109,10 +109,20 @@ test('decisions: draft, issue with numbering, WhatsApp link, acknowledge without
   assert.ok(html.includes('تنظيم أوقات الدوام والانصراف'));
   assert.ok(html.includes('<b>الساعة 9</b>'));
   assert.equal((await ali('GET', `/decision/${did}`)).status, 200);
+  // a draft carries no signature or stamp, and only the owner or a signer issues it
+  assert.ok(!html.includes('alt="التوقيع"') && !html.includes('alt="الختم"'), 'no signature on a draft');
+  assert.match(notes("kind = 'decision_draft'")[0].body, /بانتظار إصدارك/, 'the owner is told about the draft');
+  assert.equal((await ali('GET', '/api/decisions')).body.canIssue, false);
+  assert.equal((await ali('POST', `/api/decisions/${did}/issue`, { user_ids: [id('safwan')] })).status, 403);
+  const aliPerms = JSON.parse(db.prepare('SELECT perms FROM users WHERE id = ?').get(id('ali')).perms);
+  assert.equal((await admin('PUT', `/api/users/${id('ali')}`, { perms: [...aliPerms, 'sign_decisions'] })).status, 200);
+  assert.ok(db.prepare("SELECT 1 FROM audit_log WHERE action = 'user.update' AND details LIKE '%sign_decisions%'").get(), 'the grant is in the audit log');
+  assert.equal((await ali('GET', '/api/decisions')).body.canIssue, true);
   const iss = await ali('POST', `/api/decisions/${did}/issue`, { user_ids: [id('safwan'), id('basem')] });
   assert.equal(iss.status, 200, JSON.stringify(iss.body));
   const d = (await ali('GET', `/api/decisions/${did}`)).body;
   assert.equal(d.decision.status, 'issued');
+  assert.ok(renderDecision(d.decision).includes('alt="التوقيع"'), 'signed once issued');
   assert.match(d.decision.number, /^ق\.إ \/ \d{4} \/ \d{3}$/);
   // an issued decision is frozen
   assert.equal((await ali('PUT', `/api/decisions/${did}`, { title: 'x' })).status, 400);
@@ -274,4 +284,21 @@ test('delegated deductions: recorded, approved by another supervisor, never self
   // revoking the permission stops recording
   assert.equal((await ali('PUT', '/api/delegates', { user_id: id('monther'), on: false })).status, 200);
   assert.equal((await monther('POST', '/api/notes', { user_id: id('safwan'), body: 'ملاحظة' })).status, 403);
+});
+
+test('job roles: the staff screen offers ready roles, and the role is kept with the employee', async () => {
+  const d = (await admin('GET', '/api/users')).body;
+  const acc = d.roles.find((r) => r.key === 'accountant');
+  assert.equal(acc.name, 'محاسب');
+  assert.deepEqual(acc.perms, ['accountant']);
+  assert.ok(d.roles.every((r) => !r.perms.includes('sign_decisions')), 'no role signs decisions by itself');
+  assert.ok(d.permissions.some((p) => p.key === 'sign_decisions'));
+  assert.equal((await admin('PUT', `/api/users/${id('safwan')}`, { job_role: 'accountant', perms: ['accountant'] })).status, 200);
+  assert.equal((await admin('PUT', `/api/users/${id('basem')}`, { job_role: 'not-a-role' })).status, 200);
+  const users = (await admin('GET', '/api/users')).body.users;
+  assert.equal(users.find((u) => u.username === 'safwan').job_role, 'accountant');
+  assert.equal(users.find((u) => u.username === 'basem').job_role, '', 'an unknown role is not kept');
+  const add = await admin('POST', '/api/users', { name: 'محاسب جديد', username: 'newacc', password: 'newacc-pass1', job_role: 'accountant', perms: ['accountant'] });
+  assert.equal(add.status, 200);
+  assert.equal(db.prepare('SELECT job_role FROM users WHERE id = ?').get(add.body.id).job_role, 'accountant');
 });
