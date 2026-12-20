@@ -25,7 +25,7 @@ export function renderDailyReport(d) {
   const metric = (k) => ops?.metrics?.[k]?.value;
 
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>التقرير اليومي ${esc(d.date)} | وريف</title><link rel="icon" href="/img/favicon.png"><link rel="stylesheet" href="/print.css"></head><body>
+<title>التقرير اليومي ${esc(d.date)} | وريف</title><link rel="icon" href="/img/favicon.png?v=2"><link rel="stylesheet" href="/print.css"></head><body>
 <header class="head">
   <img src="/img/logo-mark.png" alt="وريف" class="logo">
   <div><h1>التقرير اليومي</h1><p>${esc(dayName)}</p></div>
@@ -93,7 +93,7 @@ ${table(['الموظف', 'النوع', 'المبلغ', 'التفاصيل'], [
 
 const sar = (v) => `${Number(v || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })} ر.س`;
 const page = (title, body) => `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)} | وريف</title><link rel="icon" href="/img/favicon.png"><link rel="stylesheet" href="/print.css"></head><body>${body}
+<title>${esc(title)} | وريف</title><link rel="icon" href="/img/favicon.png?v=2"><link rel="stylesheet" href="/print.css"></head><body>${body}
 <footer>وريف · فريق العمل · صدر ${esc(issued())}</footer>
 <script src="/print.js"></script></body></html>`;
 

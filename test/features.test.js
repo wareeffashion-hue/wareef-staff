@@ -355,7 +355,10 @@ test('phone notifications: alarms and decisions reach subscribed devices, once',
   assert.match(c.body, /فترتك تبدأ الساعة 07:00/);
   assert.doesNotMatch(c.body, /فريق واحد/);
   // the morning alarm goes to the phone too, urgent, and only once
-  const day = '2026-10-17';
+  // a working day after the staff were created (attendance starts from each account's first day), and not a Friday
+  // (Friday's shift starts in the afternoon); a fixed date stopped working once it fell before the test's own accounts
+  let day = addDays(localDate(), 8);
+  while (new Date(`${day}T12:00:00Z`).getUTCDay() === 5) day = addDays(day, 1);
   tick(db, at(day, '06:50')); tick(db, at(day, '06:51'));
   await new Promise((r) => setTimeout(r, 30));
   const alarms = sent.filter((s) => s.to.endsWith('ali-phone') && /منبّه/.test(s.title));
