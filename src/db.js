@@ -650,6 +650,62 @@ const MIGRATIONS = [
     }
     db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_card_code ON users(card_code) WHERE card_code IS NOT NULL');
   },
+  // v17 — payment vouchers (2026-12-20): the accountant's numbered payment vouchers, which are also the
+  // store's expenses (by category). Never deleted: a voucher is approved, rejected or voided with a reason.
+  // The change log gets a fourth area, «treasury», so it is rebuilt with the wider CHECK (SQLite can't alter one).
+  (db) => {
+    const sql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'change_log'").get()?.sql || '';
+    if (!sql.includes("'treasury'")) {
+      db.exec(`CREATE TABLE change_log_new (
+    id INTEGER PRIMARY KEY,
+    ts INTEGER NOT NULL,
+    actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    area TEXT NOT NULL CHECK (area IN ('attendance', 'salary', 'returns', 'treasury')),
+    action TEXT NOT NULL,
+    target_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    ref TEXT NOT NULL DEFAULT '',
+    before TEXT NOT NULL DEFAULT '',
+    after TEXT NOT NULL DEFAULT '',
+    reason TEXT NOT NULL DEFAULT ''
+  );
+  INSERT INTO change_log_new (id, ts, actor_id, area, action, target_user_id, ref, before, after, reason)
+    SELECT id, ts, actor_id, area, action, target_user_id, ref, before, after, reason FROM change_log;
+  DROP TABLE change_log;
+  ALTER TABLE change_log_new RENAME TO change_log;
+  CREATE INDEX change_log_ts ON change_log(ts);
+  CREATE INDEX change_log_target ON change_log(target_user_id, ts);`);
+    }
+    db.exec(`
+  CREATE TABLE IF NOT EXISTS vouchers (
+    id INTEGER PRIMARY KEY,
+    year INTEGER NOT NULL,
+    seq INTEGER NOT NULL,
+    number TEXT NOT NULL UNIQUE,
+    date TEXT NOT NULL,
+    payee TEXT NOT NULL,
+    payee_vat TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL,
+    method TEXT NOT NULL CHECK (method IN ('cash', 'transfer', 'cheque', 'card')),
+    method_ref TEXT NOT NULL DEFAULT '',
+    amount REAL NOT NULL CHECK (amount > 0),
+    vat REAL NOT NULL DEFAULT 0 CHECK (vat >= 0),
+    description TEXT NOT NULL DEFAULT '',
+    attachment TEXT,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'void')),
+    response TEXT NOT NULL DEFAULT '',
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL,
+    decided_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    decided_at INTEGER,
+    void_reason TEXT NOT NULL DEFAULT '',
+    voided_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    voided_at INTEGER,
+    UNIQUE (year, seq)
+  );
+  CREATE INDEX IF NOT EXISTS vouchers_date ON vouchers(date);
+  CREATE INDEX IF NOT EXISTS vouchers_status ON vouchers(status);
+    `);
+  },
 ];
 
 export function openDb(path) {

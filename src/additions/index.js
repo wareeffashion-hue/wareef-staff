@@ -4,7 +4,7 @@ import { localDate } from '../time.js';
 import { payMonthOf } from '../payperiod.js';
 import { renderPayslip } from '../print.js';
 import { payrollFor } from '../monthly.js';
-import { debtRows, deductionRows } from '../reports.js';
+import { debtRows, deductionRows, toCsv } from '../reports.js';
 import { listChanges } from './changelog.js';
 import { listBroadcasts, sendBroadcast } from './broadcasts.js';
 import {
@@ -21,6 +21,9 @@ import {
   additionSettings, decideCase, deleteException, listCases, listExceptions, resolveManualDays, reviewTick, saveAdditionSettings, saveException,
 } from './cases.js';
 import { listSelfies, selfieImage, selfieRetentionTick } from './selfie.js';
+import {
+  createVoucher, decideVoucher, listVouchers, renderExpenses, renderVoucher, updateVoucher, voidVoucher, voucherCsv, voucherDetail, voucherFile,
+} from './vouchers.js';
 import { PAGE_HEADERS, isFinance, people, requireFinance, requireSup } from './util.js';
 
 /** Jobs run once a minute by the notifier. */
@@ -109,6 +112,24 @@ export function registerAdditions(r, db) {
   r.get('/api/corrections', ({ url, user }) => listCorrections(db, user, { status: url.searchParams.get('status') || 'pending' }), auth);
   r.post('/api/corrections', async ({ req, user }) => requestCorrection(db, user, await body(req)), auth);
   r.put('/api/corrections/:id', async ({ req, params, user }) => decideCorrection(db, user, params.id, await body(req)), auth);
+
+  // ---------------------------------------------------------- payment vouchers and expenses
+  r.get('/api/vouchers', ({ url, user }) => listVouchers(db, user, { month: url.searchParams.get('month'), status: url.searchParams.get('status') || '' }), auth);
+  r.post('/api/vouchers', async ({ req, user }) => createVoucher(db, user, await body(req)), auth);
+  r.get('/api/vouchers/:id', ({ params, user }) => voucherDetail(db, user, params.id), auth);
+  r.put('/api/vouchers/:id', async ({ req, params, user }) => updateVoucher(db, user, params.id, await body(req)), auth);
+  r.post('/api/vouchers/:id/decide', async ({ req, params, user }) => decideVoucher(db, user, params.id, await body(req)), auth);
+  r.post('/api/vouchers/:id/void', async ({ req, params, user }) => voidVoucher(db, user, params.id, await body(req)), auth);
+  r.get('/voucher-file/:id', ({ params, res, user }) => {
+    const f = voucherFile(db, user, params.id);
+    send(res, 200, f.buf, { 'Content-Type': f.type, 'Cache-Control': 'private, no-store' });
+  }, page);
+  r.get('/voucher/:id', ({ params, res, user }) => send(res, 200, renderVoucher(voucherDetail(db, user, params.id).voucher), PAGE_HEADERS), page);
+  r.get('/treasury/expenses', ({ url, res, user }) => send(res, 200, renderExpenses(listVouchers(db, user, { month: url.searchParams.get('month') })), PAGE_HEADERS), page);
+  r.get('/api/export/vouchers', ({ url, res, user }) => {
+    const d = voucherCsv(db, user, { from: url.searchParams.get('from'), to: url.searchParams.get('to') });
+    send(res, 200, toCsv(d.sections), { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="vouchers-${d.from}-${d.to}.csv"` });
+  }, page);
 
   // ---------------------------------------------------------- finance, delegated deductions, notes
   r.get('/api/finance', ({ url, user }) => financeOverview(db, user, { month: url.searchParams.get('month') }), auth);
