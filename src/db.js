@@ -706,6 +706,44 @@ const MIGRATIONS = [
   CREATE INDEX IF NOT EXISTS vouchers_status ON vouchers(status);
     `);
   },
+  // v18 — cash custody (2026-12-20): money handed to an employee by a payment voucher (category «custody»),
+  // settled by expense lines or cash returned. A line is never deleted, only voided with a reason.
+  `
+  CREATE TABLE IF NOT EXISTS cash_custody (
+    id INTEGER PRIMARY KEY,
+    year INTEGER NOT NULL,
+    seq INTEGER NOT NULL,
+    number TEXT NOT NULL UNIQUE,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    voucher_id INTEGER NOT NULL UNIQUE REFERENCES vouchers(id),
+    date TEXT NOT NULL,
+    due_date TEXT NOT NULL,
+    amount REAL NOT NULL CHECK (amount > 0),
+    purpose TEXT NOT NULL,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL,
+    UNIQUE (year, seq)
+  );
+  CREATE INDEX IF NOT EXISTS cash_custody_user ON cash_custody(user_id);
+  CREATE TABLE IF NOT EXISTS custody_lines (
+    id INTEGER PRIMARY KEY,
+    custody_id INTEGER NOT NULL REFERENCES cash_custody(id),
+    date TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('expense', 'return')),
+    category TEXT,
+    amount REAL NOT NULL CHECK (amount > 0),
+    vat REAL NOT NULL DEFAULT 0 CHECK (vat >= 0),
+    vendor TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    attachment TEXT,
+    voided INTEGER NOT NULL DEFAULT 0,
+    void_reason TEXT NOT NULL DEFAULT '',
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS custody_lines_custody ON custody_lines(custody_id);
+  CREATE INDEX IF NOT EXISTS custody_lines_date ON custody_lines(date);
+  `,
 ];
 
 export function openDb(path) {
