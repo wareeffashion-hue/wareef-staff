@@ -654,7 +654,7 @@ function custodyCard(c, cu, { mine = false } = {}) {
       ${l.attachment ? `<a class="link" href="/custody-file/${l.id}" target="_blank" rel="noopener">الفاتورة</a>` : ''}
       ${!l.voided && l.status === 'pending' && cu.canDecide ? `<button class="btn sm" data-lok="${l.id}">اعتماد</button><button class="link" data-lno="${l.id}">رفض</button>` : ''}
       ${!l.voided && (cu.canDecide || (l.created_by === me().id && l.status === 'pending')) ? ` <button class="link" data-lvoid="${l.id}">إلغاء</button>` : ''}</div>`).join('')}</div>` : ''}
-    <div class="acts"><a class="link" href="/custody/${c.id}" target="_blank" rel="noopener">طباعة الكشف</a>
+    <div class="acts"><a class="link" href="/custody/${c.id}" target="_blank" rel="noopener">طباعة الكشف</a><button class="link" data-notes="custody:${c.id}" data-label="${C.esc(c.number)}">ملاحظات</button>
       ${['open', 'overdue'].includes(c.status) ? `<button class="btn sm" data-line="${c.id}">تسجيل فاتورة أو إرجاع</button><button class="btn sm ghost" data-count="${c.id}">جرد الصندوق</button>` : ''}
       ${['pending', 'open', 'overdue'].includes(c.status) && !c.lines.some((l) => !l.voided && l.status !== 'rejected') ? `<button class="link" data-cvoid="${c.id}">إلغاء العهدة</button>` : ''}</div>
   </div>`;
@@ -778,7 +778,7 @@ async function merchantsTab(pg, d) {
           ${m.vat_number || m.phone ? `<div class="muted small">${[m.vat_number && `الرقم الضريبي ${C.esc(m.vat_number)}`, m.phone && C.esc(m.phone)].filter(Boolean).join(' · ')}</div>` : ''}
           <div class="acts">${m.active ? `<button class="btn sm" data-inv="${m.id}">فاتورة مشتريات</button><button class="btn sm ghost" data-cred="${m.id}">إشعار دائن</button>` : ''}
             <button class="link" data-mov="${m.id}">الحركات</button><a class="link" href="/merchant/${m.id}" target="_blank" rel="noopener">كشف الحساب</a>
-            <button class="link" data-medit="${m.id}">تعديل</button></div></div>`).join('')}</div>` : '<p class="empty">ما فيه تجار مضافين</p>'}
+            <button class="link" data-notes="merchant:${m.id}" data-label="${C.esc(m.name)}">ملاحظات</button><button class="link" data-medit="${m.id}">تعديل</button></div></div>`).join('')}</div>` : '<p class="empty">ما فيه تجار مضافين</p>'}
         <p class="muted small">الفواتير والإشعارات الدائنة تنسجل هنا، والسداد يكون بسند صرف بند «دفعة لتاجر أو مورد»، وما ينزل من الحساب إلا بعد اعتماده. السداد يغطي أقدم فاتورة أول.</p>
       </section>
     </div>`;
@@ -840,6 +840,113 @@ async function merchantsTab(pg, d) {
   }; });
 }
 
+// ------------------------------------------------------------------ cash book and the accountant's notes
+const EST = { pending: ['بانتظار الاعتماد', 'warn'], approved: ['معتمد', 'good'], rejected: ['مرفوض', 'bad'], void: ['ملغي', ''] };
+const noteLine = (n, canVoid) => `<div class="small ${n.voided ? 'muted' : ''}">${C.fmtDate(n.date)} · ${C.esc(n.created_name)}${n.ref_label ? ` · <b>${C.esc(n.type_name)} ${C.esc(n.ref_label)}</b>` : n.ref_type === 'general' ? ' · عامة' : ''}
+  <div class="wrap">${n.voided ? `<s>${C.esc(n.body)}</s> ملغية: ${C.esc(n.void_reason)}` : C.esc(n.body)}</div>
+  ${!n.voided && canVoid(n) ? `<button class="link" data-nvoid="${n.id}">إلغاء</button>` : ''}</div>`;
+
+const wireNoteVoid = (root, after) => C.$$('[data-nvoid]', root).forEach((b) => { b.onclick = async () => { const why = askReason('سبب إلغاء الملاحظة (تبقى مشطوبة)'); if (why && await C.act(b, () => C.api(`/api/treasury-notes/${b.dataset.nvoid}/void`, { method: 'POST', body: { reason: why } }), 'أُلغيت الملاحظة')) after(); }; });
+
+/** Notes on one voucher, custody or merchant, with a box to add one. */
+function wireNotes(pg) {
+  C.$$('[data-notes]', pg).forEach((b) => { b.onclick = async () => {
+    const [type, ref] = b.dataset.notes.split(':');
+    const d = await C.api(`/api/treasury-notes?type=${type}&ref=${ref}`);
+    const canVoid = (n) => d.canVoidAll || n.created_by === me().id;
+    C.modal(`ملاحظات ${b.dataset.label}`, `<div class="ad-lines">${d.notes.map((n) => noteLine({ ...n, ref_label: '' }, canVoid)).join('') || '<p class="muted small">ما فيه ملاحظات</p>'}</div>
+      <form class="form" id="ntF"><label class="f">ملاحظة جديدة<textarea name="body" rows="3" maxlength="2000" required></textarea></label>
+        <label class="f">التاريخ<input type="date" name="date" value="${C.today()}"></label>
+        <p class="muted small">الملاحظة تنحفظ بتاريخها واسم كاتبها، وتطلع في الكشف المطبوع. ما تتعدّل، وتنلغي بسبب.</p>
+        <button class="btn" type="submit">حفظ الملاحظة</button></form>`, (dl) => {
+      wireNoteVoid(dl, () => { dl.close(); b.click(); });
+      C.$('#ntF', dl).onsubmit = async (e) => { e.preventDefault(); if (await C.act(C.$('button[type=submit]', e.target), () => C.api('/api/treasury-notes', { method: 'POST', body: { ...C.formData(e.target), ref_type: type, ref_id: ref } }), 'انحفظت الملاحظة')) { dl.close(); b.click(); } };
+    });
+  }; });
+}
+
+async function ledgerTab(pg) {
+  const acc = sessionStorage.getItem('lg-acc') || 'cash';
+  const from = sessionStorage.getItem('lg-from') || `${C.today().slice(0, 7)}-01`;
+  const to = sessionStorage.getItem('lg-to') || C.today();
+  const l = await C.api(`/api/ledger?account=${acc}&from=${from}&to=${to}`);
+  const box = C.$('#tr-ledger', pg);
+  const q = `account=${l.account}&from=${l.from}&to=${l.to}`;
+  box.innerHTML = `
+    <div class="kpis">
+      <div class="kpi"><b>${C.money(l.balances.cash)}</b><span>رصيد الصندوق في الدفتر</span></div>
+      <div class="kpi"><b>${C.money(l.balances.bank)}</b><span>رصيد البنك في الدفتر</span></div>
+      <div class="kpi ${l.pending ? 'warn' : ''}"><b>${C.int(l.pending)}</b><span>${l.canDecide ? 'حركات تنتظر اعتمادك' : 'حركات تنتظر الاعتماد'}</span></div></div>
+    <div class="grid2">
+      <section class="panel"><header><h2>حركة جديدة</h2></header>
+        <form class="form" id="lgF">
+          <div class="seg" role="radiogroup"><button type="button" class="on" data-lk="in">إيداع</button><button type="button" data-lk="transfer">تحويل بين الصندوق والبنك</button></div>
+          <input type="hidden" name="kind" value="in">
+          <div class="row"><label class="f"><span data-acc-l>في</span><select name="account">${Object.entries(l.accounts).map(([k, n]) => C.opt(k, n, acc)).join('')}</select></label>
+            <label class="f">المبلغ (ر.س)<input type="number" name="amount" min="0.01" step="0.01" required></label></div>
+          <label class="f" data-src>المصدر<input name="source" maxlength="120" placeholder="مبيعات اليوم، تغذية من المالك، رصيد افتتاحي"></label>
+          <div class="row"><label class="f">التاريخ<input type="date" name="date" value="${C.today()}" required></label>
+            <label class="f">البيان<input name="description" maxlength="400"></label></div>
+          <p class="muted small">الصرف يكون بسند صرف: النقدي ينزل من الصندوق، والتحويل والشيك والبطاقة من البنك. والمبلغ اللي يرجع من عهدة يدخل الصندوق بعد اعتماده.</p>
+          <button class="btn" type="submit">${l.canDecide ? 'حفظ (معتمد)' : 'حفظ وإرسال للاعتماد'}</button></form>
+        ${l.entries.length ? `<h3>الحركات اليدوية</h3><div class="list">${l.entries.map((e) => `<div class="item"><div class="top"><b>د-${e.id} · ${C.esc(e.kind_name)} ${e.kind === 'in' ? `في ${C.esc(e.account_name)}` : `من ${C.esc(e.account_name)} إلى ${C.esc(e.to_name)}`}</b>${P(EST, e.status)}</div>
+          <div class="small"><b>${C.money(e.amount)} ر.س</b> · ${C.fmtDate(e.date)}${e.source ? ` · ${C.esc(e.source)}` : ''}${e.description ? ` · ${C.esc(e.description)}` : ''}</div>
+          <div class="muted small">أعدّها ${C.esc(e.created_name)}${e.response ? ` · ${C.esc(e.response)}` : ''}${e.void_reason ? ` · ملغية: ${C.esc(e.void_reason)}` : ''}</div>
+          <div class="acts">${e.status === 'pending' && l.canDecide ? `<button class="btn sm" data-eok="${e.id}">اعتماد</button><button class="link" data-eno="${e.id}">رفض</button>` : ''}
+            ${e.status !== 'void' && (l.canDecide || (e.created_by === me().id && e.status !== 'approved')) ? `<button class="link" data-evd="${e.id}">إلغاء</button>` : ''}</div></div>`).join('')}</div>` : ''}
+      </section>
+      <section class="panel"><header><h2>دفتر ${C.esc(l.account_name)}</h2><div class="acts">
+          <div class="seg" role="tablist">${Object.entries(l.accounts).map(([k, n]) => `<button type="button" data-lacc="${k}" class="${k === l.account ? 'on' : ''}">${n}</button>`).join('')}</div>
+          <a class="btn sm ghost" href="/treasury/ledger?${q}" target="_blank" rel="noopener">طباعة أو PDF</a><a class="btn sm ghost" href="/api/export/ledger?from=${l.from}&to=${l.to}">تصدير Excel</a></div></header>
+        <div class="row"><label class="f">من<input type="date" id="lg-from" value="${l.from}"></label><label class="f">إلى<input type="date" id="lg-to" value="${l.to}"></label></div>
+        <div class="cu-nums"><span>رصيد منقول <b>${C.money(l.opening)}</b></span><span>وارد <b>${C.money(l.totals.in)}</b></span><span>صادر <b>${C.money(l.totals.out)}</b></span><span>الرصيد <b>${C.money(l.closing)}</b></span></div>
+        ${C.table(['التاريخ', 'النوع', 'المرجع', 'البيان', 'وارد', 'صادر', 'الرصيد'], l.rows.map((r) => `<tr><td>${C.fmtDate(r.date)}</td><td>${C.esc(r.kind_name)}</td><td>${C.esc(r.ref)}</td><td class="wrap">${C.esc(r.description)}</td><td>${r.in ? C.money(r.in) : ''}</td><td>${r.out ? C.money(r.out) : ''}</td><td><b>${C.money(r.balance)}</b></td></tr>`), { empty: 'ما فيه حركات في الفترة' })}
+      </section>
+    </div>`;
+  const form = C.$('#lgF', box);
+  C.$$('[data-lk]', form).forEach((t) => { t.onclick = () => {
+    C.$$('[data-lk]', form).forEach((x) => x.classList.toggle('on', x === t));
+    form.kind.value = t.dataset.lk; C.$('[data-src]', form).hidden = t.dataset.lk !== 'in'; C.$('[data-acc-l]', form).textContent = t.dataset.lk === 'in' ? 'في' : 'من';
+  }; });
+  form.onsubmit = async (e) => { e.preventDefault(); if (await C.act(C.$('button[type=submit]', form), () => C.api('/api/ledger', { method: 'POST', body: C.formData(form) }), l.canDecide ? 'انحفظت الحركة' : 'وصلت للمدير للاعتماد')) C.refresh(); };
+  C.$$('[data-lacc]', box).forEach((b) => { b.onclick = () => { sessionStorage.setItem('lg-acc', b.dataset.lacc); C.refresh(); }; });
+  C.$('#lg-from', box).onchange = (e) => { sessionStorage.setItem('lg-from', e.target.value); C.refresh(); };
+  C.$('#lg-to', box).onchange = (e) => { sessionStorage.setItem('lg-to', e.target.value); C.refresh(); };
+  C.$$('[data-eok]', box).forEach((b) => { b.onclick = async () => { if (await C.act(b, () => C.api(`/api/ledger/${b.dataset.eok}/decide`, { method: 'POST', body: { status: 'approved' } }), 'اعتُمدت')) C.refresh(); }; });
+  C.$$('[data-eno]', box).forEach((b) => { b.onclick = async () => { const why = askReason('سبب الرفض'); if (why && await C.act(b, () => C.api(`/api/ledger/${b.dataset.eno}/decide`, { method: 'POST', body: { status: 'rejected', response: why } }), 'رُفضت')) C.refresh(); }; });
+  C.$$('[data-evd]', box).forEach((b) => { b.onclick = async () => { const why = askReason('سبب الإلغاء (تبقى في الدفتر المطبوع)'); if (why && await C.act(b, () => C.api(`/api/ledger/${b.dataset.evd}/void`, { method: 'POST', body: { reason: why } }), 'أُلغيت')) C.refresh(); }; });
+}
+
+async function notesTab(pg) {
+  const type = sessionStorage.getItem('nt-type') || '';
+  const qtext = sessionStorage.getItem('nt-q') || '';
+  const d = await C.api(`/api/treasury-notes?type=${type}&q=${encodeURIComponent(qtext)}`);
+  const box = C.$('#tr-notes', pg);
+  const canVoid = (n) => d.canVoidAll || n.created_by === me().id;
+  box.innerHTML = `<div class="grid2">
+      <section class="panel"><header><h2>ملاحظة جديدة</h2></header>
+        <form class="form" id="ntN">
+          <div class="row"><label class="f">تخص<select name="ref_type">${Object.entries(d.types).map(([k, n]) => C.opt(k, n, 'general')).join('')}</select></label>
+            <label class="f">التاريخ<input type="date" name="date" value="${C.today()}"></label></div>
+          <label class="f" data-rn hidden>رقم السند أو العهدة<input name="ref_number" maxlength="30" placeholder="ص-${C.today().slice(0, 4)}-0001 أو ع-${C.today().slice(0, 4)}-0001"></label>
+          <label class="f" data-rm hidden>التاجر<select name="ref_id">${C.opt('', 'اختر التاجر')}${d.merchants.map((m) => C.opt(m.id, m.name)).join('')}</select></label>
+          <label class="f">الملاحظة<textarea name="body" rows="4" maxlength="2000" required></textarea></label>
+          <button class="btn" type="submit">حفظ الملاحظة</button></form></section>
+      <section class="panel"><header><h2>الملاحظات</h2><div class="acts">
+          <a class="btn sm ghost" href="/treasury/notes?type=${type}&q=${encodeURIComponent(qtext)}&from=${d.from}&to=${d.to}" target="_blank" rel="noopener">طباعة أو PDF</a></div></header>
+        <div class="row"><label class="f">النوع<select id="nt-type">${C.opt('', 'الكل', type)}${Object.entries(d.types).map(([k, n]) => C.opt(k, n, type)).join('')}</select></label>
+          <label class="f">بحث<input id="nt-q" value="${C.esc(qtext)}" placeholder="كلمة من الملاحظة"></label></div>
+        <p class="muted small">آخر 90 يوم، من ${C.fmtDate(d.from)} إلى ${C.fmtDate(d.to)}.</p>
+        <div class="ad-lines">${d.notes.map((n) => noteLine(n, canVoid)).join('') || '<p class="empty">ما فيه ملاحظات</p>'}</div></section></div>`;
+  const form = C.$('#ntN', box);
+  const pick = () => { const t = form.ref_type.value; C.$('[data-rn]', form).hidden = !['voucher', 'custody'].includes(t); C.$('[data-rm]', form).hidden = t !== 'merchant'; };
+  form.ref_type.onchange = pick; pick();
+  form.onsubmit = async (e) => { e.preventDefault(); if (await C.act(C.$('button[type=submit]', form), () => C.api('/api/treasury-notes', { method: 'POST', body: C.formData(form) }), 'انحفظت الملاحظة')) C.refresh(); };
+  C.$('#nt-type', box).onchange = (e) => { sessionStorage.setItem('nt-type', e.target.value); C.refresh(); };
+  C.$('#nt-q', box).onchange = (e) => { sessionStorage.setItem('nt-q', e.target.value.trim()); C.refresh(); };
+  wireNoteVoid(box, () => C.refresh());
+}
+
 async function treasury() {
   const picked = sessionStorage.getItem('tr-month');
   const tab = sessionStorage.getItem('tr-tab') || 'vouchers';
@@ -848,7 +955,7 @@ async function treasury() {
   const list = d.vouchers;
   const pg = C.render(`
     <div class="topline"><h1>السندات والمصروفات</h1><div class="tools">
-      <div class="seg" role="tablist">${[['vouchers', 'سندات الصرف'], ['custody', 'العهد'], ['merchants', 'التجار'], ['expenses', 'المصروفات']].map(([k, l]) => `<button type="button" data-tab="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="seg" role="tablist">${[['vouchers', 'سندات الصرف'], ['custody', 'العهد'], ['merchants', 'التجار'], ['ledger', 'الدفتر'], ['notes', 'الملاحظات'], ['expenses', 'المصروفات']].map(([k, l]) => `<button type="button" data-tab="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div>
       <input type="month" id="tr-month" value="${d.month}" aria-label="الشهر"></div></div>
     <div class="kpis">
       <div class="kpi"><b>${C.money(d.totals.expenses)}</b><span>المصروفات المعتمدة</span></div>
@@ -857,7 +964,7 @@ async function treasury() {
       <div class="kpi"><b>${C.money(d.totals.vat)}</b><span>ضريبة المشتريات</span></div>
       <div class="kpi ${d.pending ? 'warn' : ''}"><b>${C.int(d.pending)}</b><span>${d.canDecide ? 'بانتظار اعتمادك' : 'بانتظار الاعتماد'}</span></div></div>
     <p class="muted small">الفترة من ${C.esc(d.period.from)} إلى ${C.esc(d.period.to)} · السند المعتمد فقط ينحسب، والسندات ما تنحذف: الإلغاء يحفظ الرقم والسبب.</p>
-    ${tab === 'custody' ? '<div id="tr-custody"><p class="muted">جاري التحميل…</p></div>' : tab === 'merchants' ? '<div id="tr-merchants"><p class="muted">جاري التحميل…</p></div>' : tab === 'vouchers' ? `
+    ${tab === 'custody' ? '<div id="tr-custody"><p class="muted">جاري التحميل…</p></div>' : tab === 'merchants' ? '<div id="tr-merchants"><p class="muted">جاري التحميل…</p></div>' : ['ledger', 'notes'].includes(tab) ? `<div id="tr-${tab}"><p class="muted">جاري التحميل…</p></div>` : tab === 'vouchers' ? `
     <div class="grid2">
       <section class="panel"><header><h2>سند صرف جديد</h2></header>${voucherForm(d)}</section>
       <section class="panel"><header><h2>سندات الشهر</h2><a class="btn sm ghost" href="/api/export/vouchers?from=${d.period.from}&to=${d.period.to}">تصدير Excel</a></header>
@@ -865,7 +972,7 @@ async function treasury() {
           <div class="small"><b>${C.money(v.amount)} ر.س</b> · ${C.esc(v.category_name)} · ${C.esc(v.method_name)} · ${C.fmtDate(v.date)}</div>
           ${v.description ? `<div class="small wrap">${C.esc(v.description)}</div>` : ''}
           <div class="muted small">أعدّه ${C.esc(v.created_name || '—')}${v.decided_name && v.status !== 'void' ? ` · ${v.status === 'approved' ? 'اعتمده' : 'رفضه'} ${C.esc(v.decided_name)}` : ''}${v.response ? ` · ${C.esc(v.response)}` : ''}${v.status === 'void' ? ` · ألغاه ${C.esc(v.voided_name || '')}: ${C.esc(v.void_reason)}` : ''}</div>
-          <div class="acts"><a class="link" href="/voucher/${v.id}" target="_blank" rel="noopener">طباعة</a>${v.attachment ? `<a class="link" href="/voucher-file/${v.id}" target="_blank" rel="noopener">الفاتورة</a>` : ''}
+          <div class="acts"><a class="link" href="/voucher/${v.id}" target="_blank" rel="noopener">طباعة</a><button class="link" data-notes="voucher:${v.id}" data-label="${C.esc(v.number)}">ملاحظات</button>${v.attachment ? `<a class="link" href="/voucher-file/${v.id}" target="_blank" rel="noopener">الفاتورة</a>` : ''}
             ${v.status === 'pending' && d.canDecide ? `<button class="btn sm" data-ok="${v.id}">اعتماد</button><button class="link" data-no="${v.id}">رفض</button>` : ''}
             ${v.status === 'pending' && v.category !== 'custody' && (d.canDecide || mine(v)) ? `<button class="link" data-edit="${v.id}">تعديل</button>` : ''}
             ${v.status !== 'void' && (d.canDecide || (mine(v) && v.status !== 'approved')) ? `<button class="link" data-void="${v.id}">إلغاء السند</button>` : ''}</div>
@@ -879,6 +986,9 @@ async function treasury() {
   const byId = (id) => list.find((v) => v.id === Number(id));
   if (tab === 'custody') await custodyTab(pg, d);
   if (tab === 'merchants') await merchantsTab(pg, d);
+  if (tab === 'ledger') await ledgerTab(pg);
+  if (tab === 'notes') await notesTab(pg);
+  wireNotes(pg);
   C.$('#tr-month', pg).onchange = (e) => { sessionStorage.setItem('tr-month', e.target.value || C.today().slice(0, 7)); C.refresh(); };
   C.$$('[data-tab]', pg).forEach((b) => { b.onclick = () => { sessionStorage.setItem('tr-tab', b.dataset.tab); C.refresh(); }; });
   const f = C.$('#vcF', pg);

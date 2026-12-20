@@ -25,6 +25,7 @@ import { logChange } from './changelog.js';
 import { gregorian, hijri } from './decisions.js';
 import { CATEGORIES, EXPENSE_CATEGORIES, METHODS, amountWords, createVoucher, saveFile, voidVoucher } from './vouchers.js';
 import { escHtml as esc, needDate, num, requireFinance, text } from './util.js';
+import { notesFor, notesSection } from './ledger.js';
 
 export const DEFAULT_DAYS = 7;
 export const CUSTODY_STATUS = { pending: 'بانتظار اعتماد السند', open: 'مفتوحة', overdue: 'معلّقة', settled: 'مسوّاة', void: 'ملغية' };
@@ -101,7 +102,7 @@ export function listCustody(db, user, { status = 'active' } = {}) {
 export function custodyDetail(db, user, id) {
   requireFinance(user);
   const c = one(db, id);
-  return { custody: { ...c, lines: linesOf(db, c.id), counts: countsOf(db, c.id) } };
+  return { custody: { ...c, lines: linesOf(db, c.id), counts: countsOf(db, c.id), notes: notesFor(db, 'custody', c.id) } };
 }
 
 const nextNumber = (db, date) => {
@@ -406,6 +407,7 @@ h3 { font-size: 14px; margin: 6mm 0 2mm; }
   </tbody></table>
   ${c.counts?.length ? `<h3>جرد الصندوق</h3><table><thead><tr><th>التاريخ</th><th>المفروض بالصندوق</th><th>الموجود</th><th>الفرق</th><th>جرده</th><th>ملاحظة</th></tr></thead><tbody>
     ${c.counts.map((k) => `<tr><td>${esc(k.date)}</td><td>${money(k.expected)}</td><td>${money(k.counted)}</td><td class="${k.diff < 0 ? 'shortage' : ''}">${k.diff < 0 ? `عجز ${money(-k.diff)}` : k.diff > 0 ? `زيادة ${money(k.diff)}` : 'مطابق'}</td><td>${esc(k.counted_by || '')}</td><td>${esc(k.note)}</td></tr>`).join('')}</tbody></table>` : ''}
+  ${notesSection(c.notes || [])}
   <div class="sign"><div>المستلم<small>${esc(c.holder)}</small></div><div>المحاسب<small>${esc(c.created_name || '')}</small></div><div>المعتمد<small>${c.approved_name && c.status !== 'pending' ? esc(c.approved_name) : ''}</small></div></div>
   <div class="foot"><span>${esc(ORG)} · عهدة ${esc(c.number)}</span><span>${esc(gregorian(c.date))}</span></div>
 </article><script src="/print.js"></script></body></html>`;
