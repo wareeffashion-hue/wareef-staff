@@ -271,12 +271,13 @@ export function ledgerCsv(db, user, { from, to }) {
 
 const money = (v) => Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-const CSS = `@font-face { font-family: Gamila; src: url("/fonts/gamila-400.ttf") format("truetype"); font-weight: 400; }
+const CSS = `@font-face { font-family: Brackets; src: url("/fonts/brackets.ttf") format("truetype"); unicode-range: U+0028-0029, U+005B-005D, U+007B-007D; }
+@font-face { font-family: Gamila; src: url("/fonts/gamila-400.ttf") format("truetype"); font-weight: 400; }
 @font-face { font-family: Gamila; src: url("/fonts/gamila-700.ttf") format("truetype"); font-weight: 700; }
 @page { size: A4; margin: 0; }
 :root { --ink: #17131f; --muted: #6f6a66; --line: #dcd8d2; --sunk: #f6f4f1; }
 * { box-sizing: border-box; }
-body { margin: 0; background: #ecebe8; font: 12.5px/1.6 Gamila, Tahoma, sans-serif; color: var(--ink); }
+body { margin: 0; background: #ecebe8; font: 12.5px/1.6 Brackets, Gamila, Tahoma, sans-serif; color: var(--ink); }
 .doc { position: relative; width: 210mm; min-height: 297mm; margin: 14px auto; padding: 12mm 13mm; background: #fff; }
 .band { position: absolute; inset: 0 0 auto; height: 2.4mm; background: linear-gradient(115deg, #5fe3cb, #86b0ff 28%, #ab86ff 50%, #ff8cc4 74%, #ffc27f); }
 header { display: grid; grid-template-columns: auto 1fr auto; gap: 6mm; align-items: center; border-bottom: 1px solid var(--line); padding-bottom: 3mm; }
@@ -285,7 +286,7 @@ dl { display: grid; grid-template-columns: auto auto; gap: 0 4mm; margin: 0; fon
 .kp { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3mm; margin: 5mm 0; } .kp div { border: 1px solid var(--line); border-radius: 3mm; padding: 2mm 3mm; }
 .kp b { display: block; font-size: 15px; font-variant-numeric: tabular-nums; } .kp span { color: var(--muted); font-size: 10.5px; } .kp .main { border: 1.5px solid var(--ink); }
 table { width: 100%; border-collapse: collapse; font-size: 11.5px; font-variant-numeric: tabular-nums; }
-th { background: var(--sunk); text-align: start; padding: 1.5mm 2mm; } td { border-bottom: 1px solid var(--line); padding: 1.5mm 2mm; vertical-align: top; }
+th { background: var(--sunk); text-align: start; padding: 1.5mm 2mm; } td.d { white-space: nowrap; } td { border-bottom: 1px solid var(--line); padding: 1.5mm 2mm; vertical-align: top; }
 tr.carry td { background: var(--sunk); font-weight: 700; } h3 { font-size: 13.5px; margin: 6mm 0 2mm; } .muted { color: var(--muted); } s { color: var(--muted); }
 .sign { display: grid; grid-template-columns: 1fr 1fr; gap: 14mm; margin-top: 14mm; text-align: center; } .sign div { border-top: 1px solid var(--ink); padding-top: 1.5mm; }
 .foot { margin-top: 8mm; display: flex; justify-content: space-between; color: var(--muted); font-size: 10px; border-top: 1px solid var(--line); padding-top: 1.5mm; }
@@ -306,24 +307,24 @@ export function renderLedger(l) {
   <div class="kp"><div><b>${money(l.opening)}</b><span>رصيد أول الفترة</span></div><div><b>${money(l.totals.in)}</b><span>الوارد</span></div>
     <div><b>${money(l.totals.out)}</b><span>الصادر</span></div><div class="main"><b>${money(l.closing)}</b><span>الرصيد في نهاية الفترة</span></div></div>
   <table><thead><tr><th>التاريخ</th><th>النوع</th><th>المرجع</th><th>البيان</th><th>وارد</th><th>صادر</th><th>الرصيد</th></tr></thead><tbody>
-    <tr class="carry"><td>${esc(l.from)}</td><td colspan="5">رصيد منقول</td><td>${money(l.opening)}</td></tr>
-    ${l.rows.map((r) => `<tr><td>${esc(r.date)}</td><td>${esc(r.kind_name)}</td><td>${esc(r.ref)}</td><td>${esc(r.description)}</td><td>${r.in ? money(r.in) : ''}</td><td>${r.out ? money(r.out) : ''}</td><td>${money(r.balance)}</td></tr>`).join('')}
-    <tr class="carry"><td>${esc(l.to)}</td><td colspan="5">الرصيد في نهاية الفترة</td><td>${money(l.closing)}</td></tr>
+    <tr class="carry"><td class="d">${esc(l.from)}</td><td colspan="5">رصيد منقول</td><td>${money(l.opening)}</td></tr>
+    ${l.rows.map((r) => `<tr><td class="d">${esc(r.date)}</td><td>${esc(r.kind_name)}</td><td>${esc(r.ref)}</td><td>${esc(r.description)}</td><td>${r.in ? money(r.in) : ''}</td><td>${r.out ? money(r.out) : ''}</td><td>${money(r.balance)}</td></tr>`).join('')}
+    <tr class="carry"><td class="d">${esc(l.to)}</td><td colspan="5">الرصيد في نهاية الفترة</td><td>${money(l.closing)}</td></tr>
   </tbody></table>
   <p class="muted">الوارد: الإيداعات المعتمدة والتحويلات الواردة${l.account === 'cash' ? ' والمبالغ المرجعة من العهد بعد اعتمادها' : ''}. الصادر: سندات الصرف المعتمدة ${l.account === 'cash' ? 'المدفوعة نقداً' : 'بالتحويل والشيك والبطاقة'} والتحويلات الصادرة.</p>
   ${l.voided.length ? `<h3>حركات ملغية أو مرفوضة في الفترة</h3><table><thead><tr><th>المرجع</th><th>التاريخ</th><th>الحركة</th><th>المبلغ</th><th>الحالة</th><th>السبب</th></tr></thead><tbody>
-    ${l.voided.map((e) => `<tr><td>د-${e.id}</td><td>${esc(e.date)}</td><td>${esc(e.kind_name)} · ${esc(e.account_name)}${e.to_name ? ` ← ${esc(e.to_name)}` : ''}</td><td><s>${money(e.amount)}</s></td><td>${esc(e.status_name)}</td><td>${esc(e.void_reason || e.response)}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${l.voided.map((e) => `<tr><td>د-${e.id}</td><td class="d">${esc(e.date)}</td><td>${esc(e.kind_name)} · ${esc(e.account_name)}${e.to_name ? ` ← ${esc(e.to_name)}` : ''}</td><td><s>${money(e.amount)}</s></td><td>${esc(e.status_name)}</td><td>${esc(e.void_reason || e.response)}</td></tr>`).join('')}</tbody></table>` : ''}
   <div class="sign"><div>المحاسب</div><div>المدير</div></div>`);
 }
 
 export function renderNotes(d) {
   return page('ملاحظات المحاسب', d.from ? `<dt>الفترة</dt><dd>${esc(d.from)} – ${esc(d.to)}</dd><dt>العدد</dt><dd>${d.notes.length}</dd>` : `<dt>العدد</dt><dd>${d.notes.length}</dd>`, `
   <table style="margin-top:5mm"><thead><tr><th>التاريخ</th><th>تخص</th><th>الملاحظة</th><th>كتبها</th></tr></thead><tbody>
-    ${d.notes.map((n) => `<tr><td>${esc(n.date)}</td><td>${esc(n.type_name)}${n.ref_label ? `<br><span class="muted">${esc(n.ref_label)}</span>` : ''}</td>
+    ${d.notes.map((n) => `<tr><td class="d">${esc(n.date)}</td><td>${esc(n.type_name)}${n.ref_label ? `<br><span class="muted">${esc(n.ref_label)}</span>` : ''}</td>
       <td>${n.voided ? `<s>${esc(n.body)}</s><br><span class="muted">ملغية: ${esc(n.void_reason)}</span>` : esc(n.body)}</td><td>${esc(n.created_name)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">ما فيه ملاحظات</td></tr>'}
   </tbody></table>`);
 }
 
 /** A notes section for another printed page (merchant statement, custody statement). */
 export const notesSection = (notes) => (notes.length ? `<h3>ملاحظات المحاسب</h3><table><thead><tr><th>التاريخ</th><th>الملاحظة</th><th>كتبها</th></tr></thead><tbody>
-  ${notes.map((n) => `<tr><td>${esc(n.date)}</td><td>${n.voided ? `<s>${esc(n.body)}</s> <span class="muted">ملغية: ${esc(n.void_reason)}</span>` : esc(n.body)}</td><td>${esc(n.created_name || '')}</td></tr>`).join('')}</tbody></table>` : '');
+  ${notes.map((n) => `<tr><td class="d">${esc(n.date)}</td><td>${n.voided ? `<s>${esc(n.body)}</s> <span class="muted">ملغية: ${esc(n.void_reason)}</span>` : esc(n.body)}</td><td>${esc(n.created_name || '')}</td></tr>`).join('')}</tbody></table>` : '');

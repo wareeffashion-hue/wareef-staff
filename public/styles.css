@@ -1,5 +1,6 @@
 /* Wareef staff — black ink on paper, like the brand's boxes and bags.
    Layout: fixed side rail on desktop, bottom tab bar on phones; content in one column of panels. */
+@font-face { font-family: "Brackets"; src: url("/fonts/brackets.ttf") format("truetype"); unicode-range: U+0028-0029, U+005B-005D, U+007B-007D; font-display: swap; }
 @font-face { font-family: "Gamila"; src: url("/fonts/gamila-300.ttf") format("truetype"); font-weight: 300; font-display: swap; }
 @font-face { font-family: "Gamila"; src: url("/fonts/gamila-400.ttf") format("truetype"); font-weight: 400; font-display: swap; }
 @font-face { font-family: "Gamila"; src: url("/fonts/gamila-500.ttf") format("truetype"); font-weight: 500; font-display: swap; }
@@ -29,7 +30,7 @@
   --bad: #c7334f;  --bad-bg: rgb(199 51 79 / 10%);
   --info: #3d5fcf; --info-bg: rgb(61 95 207 / 10%);
   --logo-filter: none;
-  --font: "Gamila", "Noto Kufi Arabic", "Segoe UI", Tahoma, sans-serif;
+  --font: "Brackets", "Gamila", "Noto Kufi Arabic", "Segoe UI", Tahoma, sans-serif;
   --r: 16px;
   --shadow: 0 1px 0 rgb(255 255 255 / 80%) inset, 0 18px 50px -28px rgb(60 40 120 / 28%);
   color-scheme: light;

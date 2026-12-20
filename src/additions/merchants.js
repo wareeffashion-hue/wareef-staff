@@ -211,12 +211,13 @@ const money = (v) => Number(v || 0).toLocaleString('en-US', { minimumFractionDig
 
 export function renderStatement(s) {
   const m = s.merchant;
-  const css = `@font-face { font-family: Gamila; src: url("/fonts/gamila-400.ttf") format("truetype"); font-weight: 400; }
+  const css = `@font-face { font-family: Brackets; src: url("/fonts/brackets.ttf") format("truetype"); unicode-range: U+0028-0029, U+005B-005D, U+007B-007D; }
+@font-face { font-family: Gamila; src: url("/fonts/gamila-400.ttf") format("truetype"); font-weight: 400; }
 @font-face { font-family: Gamila; src: url("/fonts/gamila-700.ttf") format("truetype"); font-weight: 700; }
 @page { size: A4; margin: 0; }
 :root { --ink: #17131f; --muted: #6f6a66; --line: #dcd8d2; --sunk: #f6f4f1; }
 * { box-sizing: border-box; }
-body { margin: 0; background: #ecebe8; font: 12.5px/1.6 Gamila, Tahoma, sans-serif; color: var(--ink); }
+body { margin: 0; background: #ecebe8; font: 12.5px/1.6 Brackets, Gamila, Tahoma, sans-serif; color: var(--ink); }
 .doc { position: relative; width: 210mm; min-height: 297mm; margin: 14px auto; padding: 12mm 13mm; background: #fff; }
 .band { position: absolute; inset: 0 0 auto; height: 2.4mm; background: linear-gradient(115deg, #5fe3cb, #86b0ff 28%, #ab86ff 50%, #ff8cc4 74%, #ffc27f); }
 header { display: grid; grid-template-columns: auto 1fr auto; gap: 6mm; align-items: center; border-bottom: 1px solid var(--line); padding-bottom: 3mm; }
@@ -225,7 +226,7 @@ dl { display: grid; grid-template-columns: auto auto; gap: 0 4mm; margin: 0; fon
 .kp { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3mm; margin: 5mm 0; } .kp div { border: 1px solid var(--line); border-radius: 3mm; padding: 2mm 3mm; }
 .kp b { display: block; font-size: 15px; font-variant-numeric: tabular-nums; } .kp span { color: var(--muted); font-size: 10.5px; } .kp .main { border: 1.5px solid var(--ink); }
 table { width: 100%; border-collapse: collapse; font-size: 11.5px; font-variant-numeric: tabular-nums; }
-th { background: var(--sunk); text-align: start; padding: 1.5mm 2mm; } td { border-bottom: 1px solid var(--line); padding: 1.5mm 2mm; vertical-align: top; }
+th { background: var(--sunk); text-align: start; padding: 1.5mm 2mm; } td.d { white-space: nowrap; } td { border-bottom: 1px solid var(--line); padding: 1.5mm 2mm; vertical-align: top; }
 tr.carry td { background: var(--sunk); font-weight: 700; } h3 { font-size: 13.5px; margin: 6mm 0 2mm; } .muted { color: var(--muted); }
 .sign { display: grid; grid-template-columns: 1fr 1fr; gap: 14mm; margin-top: 14mm; text-align: center; } .sign div { border-top: 1px solid var(--ink); padding-top: 1.5mm; }
 .foot { margin-top: 8mm; display: flex; justify-content: space-between; color: var(--muted); font-size: 10px; border-top: 1px solid var(--line); padding-top: 1.5mm; }
@@ -243,16 +244,16 @@ tr.carry td { background: var(--sunk); font-weight: 700; } h3 { font-size: 13.5p
     <div class="main"><b>${money(s.closing)}</b><span>${s.closing < 0 ? 'دفعة مقدمة عند التاجر' : 'المستحق للتاجر'}</span></div></div>
   ${m.overdue ? `<p><b>منه متأخر عن الاستحقاق: ${money(m.overdue)} ر.س</b> <span class="muted">(أقدم استحقاق ${esc(m.oldestDue)})</span></p>` : ''}
   <table><thead><tr><th>التاريخ</th><th>النوع</th><th>المرجع</th><th>البيان</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr></thead><tbody>
-    <tr class="carry"><td>${esc(s.from)}</td><td colspan="5">رصيد منقول</td><td>${money(s.opening)}</td></tr>
-    ${s.rows.map((r) => `<tr><td>${esc(r.date)}</td><td>${esc(r.kind_name)}</td><td>${esc(r.ref)}</td><td>${esc(r.description)}${r.due_date ? ` <span class="muted">· يستحق ${esc(r.due_date)}</span>` : ''}</td>
+    <tr class="carry"><td class="d">${esc(s.from)}</td><td colspan="5">رصيد منقول</td><td>${money(s.opening)}</td></tr>
+    ${s.rows.map((r) => `<tr><td class="d">${esc(r.date)}</td><td>${esc(r.kind_name)}</td><td>${esc(r.ref)}</td><td>${esc(r.description)}${r.due_date ? ` <span class="muted">· يستحق ${esc(r.due_date)}</span>` : ''}</td>
       <td>${r.debit ? money(r.debit) : ''}</td><td>${r.credit ? money(r.credit) : ''}</td><td>${money(r.balance)}</td></tr>`).join('')}
-    <tr class="carry"><td>${esc(s.to)}</td><td colspan="5">الرصيد في نهاية الفترة</td><td>${money(s.closing)}</td></tr>
+    <tr class="carry"><td class="d">${esc(s.to)}</td><td colspan="5">الرصيد في نهاية الفترة</td><td>${money(s.closing)}</td></tr>
   </tbody></table>
   <p class="muted">الدائن يزيد المستحق للتاجر (فواتير ورصيد افتتاحي)، والمدين يخفضه (مدفوعات بسندات معتمدة وإشعارات دائنة).</p>
   ${s.voided.length ? `<h3>حركات ملغية في الفترة</h3><table><thead><tr><th>التاريخ</th><th>النوع</th><th>المرجع</th><th>المبلغ</th><th>سبب الإلغاء</th></tr></thead><tbody>
-    ${s.voided.map((e) => `<tr><td>${esc(e.date)}</td><td>${esc(KIND[e.kind])}</td><td>${esc(e.ref_no)}</td><td>${money(e.amount)}</td><td>${esc(e.void_reason)}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${s.voided.map((e) => `<tr><td class="d">${esc(e.date)}</td><td>${esc(KIND[e.kind])}</td><td>${esc(e.ref_no)}</td><td>${money(e.amount)}</td><td>${esc(e.void_reason)}</td></tr>`).join('')}</tbody></table>` : ''}
   ${s.goods.length ? `<h3>حركات البضائع المسجّلة من المستودع (للمطابقة، ما تدخل في الرصيد)</h3><table><thead><tr><th>التاريخ</th><th>النوع</th><th>رقم الفاتورة</th><th>كود المنتج</th><th>العدد</th><th>القيمة</th></tr></thead><tbody>
-    ${s.goods.map((g) => `<tr><td>${esc(g.date)}</td><td>${esc(GOODS[g.kind] || g.kind)}</td><td>${esc(g.invoice_no)}</td><td>${esc(g.sku || g.description)}</td><td>${g.quantity}</td><td>${g.value ? money(g.value) : ''}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${s.goods.map((g) => `<tr><td class="d">${esc(g.date)}</td><td>${esc(GOODS[g.kind] || g.kind)}</td><td>${esc(g.invoice_no)}</td><td>${esc(g.sku || g.description)}</td><td>${g.quantity}</td><td>${g.value ? money(g.value) : ''}</td></tr>`).join('')}</tbody></table>` : ''}
   ${notesSection(s.notes || [])}
   <div class="sign"><div>المحاسب</div><div>المدير</div></div>
   <div class="foot"><span>${esc(ORG)} · كشف حساب ${esc(m.name)}</span><span>صدر ${esc(gregorian(localDate()))} ${esc(localTime(Date.now()))}</span></div>
