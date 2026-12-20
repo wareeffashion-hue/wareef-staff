@@ -846,6 +846,11 @@ const MIGRATIONS = [
   (db) => {
     if (!db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'job_role'").get()) db.exec("ALTER TABLE users ADD COLUMN job_role TEXT NOT NULL DEFAULT ''");
   },
+  // v23 — employees exempt from punching (2026-12-20): no schedule is expected of them, so no absence,
+  // lateness, attendance deduction, punch reminder or missing-check-out case. They can still punch.
+  (db) => {
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'attendance_exempt'").get()) db.exec('ALTER TABLE users ADD COLUMN attendance_exempt INTEGER NOT NULL DEFAULT 0');
+  },
 ];
 
 export function openDb(path) {

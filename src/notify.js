@@ -210,7 +210,7 @@ export function tick(db, now = Date.now()) {
   const link = appLink(db);
   const nowHHMM = localTime(now);
   for (const r of rows) {
-    if (r.status === 'excused' || r.status === 'holiday' || r.status === 'off') continue;
+    if (r.status === 'excused' || r.status === 'holiday' || r.status === 'off' || r.status === 'exempt') continue;
     if (n.shift_alerts) {
       const to = phoneOf(db, r.userId);
       r.periods.forEach((p, i) => {

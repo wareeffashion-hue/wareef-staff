@@ -70,7 +70,7 @@ export function logout(db, req) {
 export function currentUser(db, req) {
   const token = parseCookies(req.headers.cookie)[SESSION_COOKIE];
   if (!token) return null;
-  const row = db.prepare(`SELECT u.id, u.username, u.name, u.role, u.perms, u.salary, u.periods, u.day_off, u.created_at
+  const row = db.prepare(`SELECT u.id, u.username, u.name, u.role, u.perms, u.salary, u.periods, u.day_off, u.created_at, u.attendance_exempt
                           FROM sessions s JOIN users u ON u.id = s.user_id
                           WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1`).get(tokenHash(token), Date.now());
   return row ? { ...row, perms: JSON.parse(row.perms || '[]') } : null;

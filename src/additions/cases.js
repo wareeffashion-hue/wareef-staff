@@ -33,7 +33,7 @@ export function reviewTick(db, now = Date.now()) {
   const times = deductionMultiplier(settings.deduction_multiplier);
   if (db.prepare('SELECT 1 FROM excuses WHERE user_id IS NULL AND date = ?').get(date)) return 0;
   const exceptions = loadExceptions(db, date, date);
-  const users = db.prepare("SELECT id, name, salary, periods, day_off, created_at FROM users WHERE role = 'employee' AND active = 1").all();
+  const users = db.prepare("SELECT id, name, salary, periods, day_off, created_at, attendance_exempt FROM users WHERE role = 'employee' AND active = 1").all();
   let opened = 0;
   for (const u of users) {
     if (localDate(u.created_at) > date) continue;

@@ -302,3 +302,27 @@ test('job roles: the staff screen offers ready roles, and the role is kept with 
   assert.equal(add.status, 200);
   assert.equal(db.prepare('SELECT job_role FROM users WHERE id = ?').get(add.body.id).job_role, 'accountant');
 });
+
+test('an employee exempt from punching has no absence, lateness, deduction, reminder or missing check-out case', async () => {
+  const { loadAttendance, summarize } = await import('../src/attendance.js');
+  const uid = id('monther');
+  const from = addDays(localDate(), -6);
+  const before = summarize(loadAttendance(db, { from, to: localDate(), userId: uid }))[0];
+  assert.equal((await admin('PUT', `/api/users/${uid}`, { attendance_exempt: true })).status, 200);
+  assert.ok(db.prepare("SELECT 1 FROM audit_log WHERE action = 'user.update' AND details LIKE '%attendance_exempt%'").get(), 'the change is in the audit log');
+  const rows = loadAttendance(db, { from, to: localDate(), userId: uid });
+  const s = summarize(rows)[0];
+  assert.equal(s.absentDays, 0);
+  assert.equal(s.lateMinutes, 0);
+  assert.equal(s.suggested, 0);
+  assert.equal(s.workDays, 0);
+  assert.ok(rows.every((r) => ['exempt', 'holiday'].includes(r.status)), rows.map((r) => r.status).join());
+  assert.ok(before, 'had attendance rows before');
+  const users = (await admin('GET', '/api/users')).body.users;
+  assert.equal(users.find((u) => u.id === uid).attendance_exempt, true);
+  const today = (await monther('GET', '/api/my/today')).body;
+  assert.equal(today.exempt, true);
+  assert.equal(today.day.status, 'exempt');
+  assert.equal((await admin('PUT', `/api/users/${uid}`, { attendance_exempt: false })).status, 200);
+  assert.ok(loadAttendance(db, { from, to: localDate(), userId: uid }).every((r) => r.status !== 'exempt'), 'back to normal');
+});
